@@ -1,0 +1,20 @@
+node_modules/
+dist/
+target/
+.toolchain/
+.venv/
+__pycache__/
+.build/
+*.spec
+src-tauri/gen/
+src-tauri/binaries/
+/Release/
+/WT Skin Studio Setup*.exe
+*.log
+.env
+.env.*
+!.env.example
+*.pfx
+*.p12
+*.pem
+*.key
