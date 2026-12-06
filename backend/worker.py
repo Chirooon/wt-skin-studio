@@ -16,7 +16,6 @@ CHANGE=threading.RLock()
 CATALOG=threading.Lock()
 CANCEL_LOCK=threading.Lock()
 CANCEL={}
-ARCHIVES={}
 tls=threading.local()
 catalog=old.VehicleCatalog()
 
@@ -240,26 +239,26 @@ def activate(stage,root,result,post="",info=None):
         record=record.get("folders") or []
     prior=[p for p in entry_paths(root,record if isinstance(record,list) else []) if p.is_dir()]
     moved=[]; created=[]
-    backup=Path(tempfile.mkdtemp(prefix=".wtstudio-backup-",dir=root.parent)) if prior else None
+    rollback=Path(tempfile.mkdtemp(prefix="previous-",dir=stage)) if prior else None
     try:
         for p in prior:
-            b=backup/p.name
+            b=rollback/p.name
             p.rename(b); moved.append((p,b))
         for p in entries:
             dest=old.unique_folder_path(root,p.name)
-            p.rename(dest); created.append(dest)
+            p.rename(dest); created.append((p,dest))
         if post:
             previous=old_manifest.get(post)
             previous=previous if isinstance(previous,dict) else {}
-            old_manifest[post]={**previous, **(info or {}), "folders":[p.name for p in created]}
+            old_manifest[post]={**previous, **(info or {}), "folders":[dest.name for _,dest in created]}
             save("manifest.json",old_manifest)
     except Exception:
-        for p in created:
-            p.rename(stage/p.name)
+        for source,dest in reversed(created):
+            dest.rename(source)
         for p,b in reversed(moved):
             b.rename(p)
         raise
-    return [p.name for p in created]
+    return [dest.name for _,dest in created]
 
 def import_paths(a,req):
     paths=[Path(p) for p in a.get("paths",[])]
@@ -447,7 +446,7 @@ def installed_preview(a):
         pass
     return ""
 
-def archive_skins(ids):
+def delete_skins(ids):
     with CHANGE:
         dest=skins_root()
         choices=entry_paths(dest,ids)
@@ -455,41 +454,12 @@ def archive_skins(ids):
             raise ValueError("An installed skin was not found. Scan again before removing it.")
         if any(not (p.is_dir() and any(p.rglob("*.blk")) or p.is_file() and p.suffix.lower()==".blk") for p in choices):
             raise ValueError("The selection includes an item that is not an installed skin.")
-        back=Path(tempfile.mkdtemp(prefix=".wtstudio-backup-",dir=dest.parent))
-        moved=[]
-        try:
-            for p in choices:
-                p.rename(back/p.name)
-                moved.append(p)
-        except OSError:
-            for p in reversed(moved):(back/p.name).rename(p)
-            back.rmdir()
-            raise
-        ARCHIVES[back.name]=(dest,back,[p.name for p in choices])
-        return {"token":back.name,"path":str(back)}
-
-def restore_skins(token):
-    with CHANGE:
-        record=ARCHIVES.get(token)
-        if not record:raise ValueError("This removal can no longer be undone.")
-        dest,back,names=record
-        if skins_root()!=dest or is_link(back):
-            raise ValueError("The original skin folder is no longer available.")
-        choices=entry_paths(back,names)
-        if len(choices)!=len(names) or any((dest/name).exists() or is_link(dest/name) for name in names):
-            raise ValueError("A skin already exists at the original location or a recovery copy is missing.")
-        moved=[]
-        try:
-            for p in choices:
-                p.rename(dest/p.name)
-                moved.append(p)
-        except OSError:
-            for p in reversed(moved):(dest/p.name).rename(p)
-            raise
-        ARCHIVES.pop(token,None)
-        try:back.rmdir()
-        except OSError:pass
-        return len(moved)
+        for p in choices:
+            if p.is_dir():
+                shutil.rmtree(p)
+            else:
+                p.unlink()
+        return len(choices)
 
 def vehicle_symbols():
     url="https://wiki.warthunder.com/fonts/symbols_skyquake.8298d7e5eee788d26016.ttf"
@@ -524,13 +494,11 @@ def run(cmd,a,req):
     if cmd=="installed":return installed()
     if cmd=="installed_preview":return installed_preview(a)
     if cmd=="vehicle_symbols":return vehicle_symbols()
-    if cmd=="archive":return archive_skins([a.get("id","")])["path"]
-    if cmd=="archive_skins":
+    if cmd=="delete_skins":
         ids=a.get("ids")
         if not isinstance(ids,list) or not ids or not all(isinstance(item,str) for item in ids):
             raise ValueError("Select at least one skin to remove.")
-        return archive_skins(list(dict.fromkeys(ids)))
-    if cmd=="restore_skins":return restore_skins(str(a.get("token","")))
+        return delete_skins(list(dict.fromkeys(ids)))
     if cmd=="import":return import_paths(a,req)
     if cmd=="download":return download(a,req)
     if cmd=="cancel":

@@ -2,7 +2,7 @@
 
 An unofficial Windows desktop app for browsing, installing, and organizing War Thunder community skins.
 
-**[Download v4.0.6 for Windows (x64)](https://github.com/Chirooon/wt-skin-studio/releases/download/v4.0.6/WT-Skin-Studio-4.0.6-windows-x64-setup.exe)** | [Release notes and checksums](https://github.com/Chirooon/wt-skin-studio/releases/tag/v4.0.6)
+**[Download v4.0.9 for Windows (x64)](https://github.com/Chirooon/wt-skin-studio/releases/download/v4.0.9/WT-Skin-Studio-4.0.9-windows-x64-setup.exe)** | [Release notes and checksums](https://github.com/Chirooon/wt-skin-studio/releases/tag/v4.0.9)
 
 The part I'm proudest of is that **the app knows which vehicle you picked**. Switch vehicles in the War Thunder hangar and it pulls up WT Live skins for that one. No typing out the name again or digging through skins for the wrong variant.
 
@@ -11,7 +11,7 @@ The part I'm proudest of is that **the app knows which vehicle you picked**. Swi
 - Browse WT Live by vehicle, preview the original artwork, and install to the game's UserSkins folder.
 - Pick a vehicle by nation, class, or Realistic Battles battle rating.
 - Import unpacked skin folders, save favorites, and pin frequently used vehicles.
-- View installed skins and compatible vehicles. Remove one skin or a selection, with a recovery copy and Undo.
+- View installed skins and compatible vehicles. Permanently delete one skin or a selection.
 - Use the app in English or Russian.
 
 ## Showcase
@@ -22,7 +22,7 @@ The part I'm proudest of is that **the app knows which vehicle you picked**. Swi
 
 ## Install
 
-Download **WT-Skin-Studio-4.0.6-windows-x64-setup.exe** from [Releases](https://github.com/Chirooon/wt-skin-studio/releases) and run it on Windows 10 or 11 (x64). The installer supports English and Russian. In the app, switch languages under **Settings → App language**.
+Download **WT-Skin-Studio-4.0.9-windows-x64-setup.exe** from [Releases](https://github.com/Chirooon/wt-skin-studio/releases) and run it on Windows 10 or 11 (x64). The installer supports English and Russian. In the app, switch languages under **Settings → App language**.
 
 If War Thunder isn't found automatically, choose its installation folder in Settings. Internet access is needed for WT Live and for WebView2 setup if it isn't already installed. No separate Python, Rust, or Node.js installation is needed to run the app.
 

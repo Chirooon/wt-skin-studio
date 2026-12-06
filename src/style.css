@@ -442,11 +442,6 @@ progress { display: block; width: 100%; height: 6px; accent-color: var(--highlig
 #remove-all-dialog p { margin: 8px 0 16px; }
 #remove-all-dialog .actions { justify-content: flex-end; gap: 8px; }
 .installed-row.is-removing { overflow: hidden; opacity: .68; transition: opacity 140ms ease; }
-.removal-notice {
-  display: flex; align-items: center; justify-content: space-between;
-  min-height: 48px; gap: 12px;
-}
-.removal-notice button { color: var(--highlight); }
 
 .shell { grid-template-rows: 53px minmax(0, 1fr) auto; }
 .app-bar.window-bar {

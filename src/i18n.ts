@@ -77,7 +77,7 @@ Troubleshooting|Диагностика
 Check connections|Проверить подключение
 Refresh vehicle catalog|Обновить каталог техники
 Session log|Журнал сеанса
-Version 4.0.6|Версия 4.0.6
+Version 4.0.9|Версия 4.0.9
 A desktop manager for War Thunder community camouflages.|Приложение для установки камуфляжей War Thunder.
 WT Skin Studio is an independent project. War Thunder and WT Live are operated by Gaijin Entertainment.|WT Skin Studio — независимый проект. War Thunder и WT Live принадлежат Gaijin Entertainment.
 Starting the app…|Запуск приложения…
@@ -164,8 +164,6 @@ Open on WT Live|Открыть в WT Live
 Open WT Live post|Открыть публикацию WT Live
 No skins installed. Choose one from WT Live or import an unpacked skin folder.|Камуфляжей пока нет. Выберите камуфляж из WT Live или импортируйте распакованную папку.
 Skin removed|Камуфляж удалён
-Skins restored|Камуфляжи восстановлены
-Undo|Отменить
 Importing skin|Импорт камуфляжа
 Checking folder…|Проверка папки…
 Skin installed|Камуфляж установлен
@@ -182,7 +180,7 @@ Choose the War Thunder installation first.|Сначала укажите пап�
 Choose the unpacked skin folder|Выберите папку распакованного камуфляжа
 Choose the War Thunder installation|Выберите папку War Thunder
 Unpack the ZIP first, then import the folder.|Распакуйте ZIP-архив и импортируйте папку.
-This moves your only installed skin to a recovery folder.|Единственный установленный камуфляж будет перемещён в папку восстановления.`
+This permanently deletes your only installed skin.|Единственный установленный камуфляж будет удалён навсегда.`
     .split('\n').map(line => line.split('|') as [string, string])
 );
 const dynamic: [RegExp, string][] = [
@@ -192,7 +190,7 @@ const dynamic: [RegExp, string][] = [
   [/^([\d.,\s]+) vehicles?$/, 'Машин: $1'],
   [/^(\d+) more$/, 'Ещё $1'],
   [/^(\d+) skins removed$/, 'Удалено камуфляжей: $1'],
-  [/^This moves all (\d+) installed skins to a recovery folder\.$/, 'Все установленные камуфляжи ($1) будут перемещены в папку восстановления.'],
+  [/^This permanently deletes all (\d+) installed skins\.$/, 'Все установленные камуфляжи ($1) будут удалены навсегда.'],
 ];
 
 export function tr(value: string) {

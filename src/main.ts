@@ -13,7 +13,6 @@ import {type Vehicle, type VehicleSort, formatBattleRating, vehicleRating, artUr
 type Post={post_id:string; lang_group:number; title:string; creator:string; thumbnail_url:string; images:string[]; download_count:number; likes:number; publication_date:string; post_url:string; download_url:string; file_name:string; file_size:number; description:string; pbr_ready:boolean; vehicle_slug?:string};
 type Settings={game:string; skins:string; favorites?:string[]; userskinsError?:string};
 type Installed={id:string; title:string; kind:string; size:number; vehicles:Vehicle[]; post?:string; thumbnail?:string};
-type Recovery={token:string; path:string};
 type Progress={stage:string; received:number; total:number};
 type Hangar={online:boolean;slug?:string|null;source?:'indicators'|'web'|null};
 type Page='browse'|'installed'|'favorites'|'settings'|'about';
@@ -877,7 +876,7 @@ async function removeInstalled(ids:string[]){
     .forEach(control=>{control.disabled=true;});
   rows.forEach(row=>row.classList.add('is-removing'));
   try{
-    const backup=await api<Recovery>('archive_skins',{ids});
+    await api<number>('delete_skins',{ids});
     const detail=q<HTMLDialogElement>('details');
     if(detail.open)detail.close();
     if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
@@ -898,23 +897,7 @@ async function removeInstalled(ids:string[]){
     renderInstalled();
     const label=ids.length===1?'Skin removed':ids.length+' skins removed';
     log(label+' from UserSkins');
-    const notice=toast(label,'',false,14000);
-    notice.querySelector('small')?.remove();
-    notice.classList.add('removal-notice');
-    notice.title='Recovery folder: '+backup.path;
-    const undo=btn('Undo',async()=>{
-      undo.disabled=true;
-      try{
-        await api<number>('restore_skins',{token:backup.token});
-        notice.remove();
-        toast('Skins restored','');
-        await refreshInstalled();
-      }catch(e){
-        undo.disabled=false;
-        error('Could not restore skins',e);
-      }
-    });
-    notice.append(undo);
+    toast(label,'');
   }catch(e){error('Could not remove skins',e);}
   finally{
     changingInstalled=false;
@@ -1040,7 +1023,7 @@ q('installed-remove').onclick=async()=>{
   const ids=installed.filter(item=>removable(item)&&installedSelection.has(item.id)).map(item=>item.id);
   if(ids.length&&ids.length===installed.length){
     const dialog=q<HTMLDialogElement>('remove-all-dialog');
-    text('remove-all-message',ids.length===1?'This moves your only installed skin to a recovery folder.':'This moves all '+ids.length+' installed skins to a recovery folder.');
+    text('remove-all-message',ids.length===1?'This permanently deletes your only installed skin.':'This permanently deletes all '+ids.length+' installed skins.');
     dialog.returnValue='cancel';
     const result=new Promise<string>(resolve=>dialog.addEventListener('close',()=>resolve(dialog.returnValue),{once:true}));
     dialog.showModal();

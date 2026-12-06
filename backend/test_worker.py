@@ -43,36 +43,36 @@ class BackendTests(unittest.TestCase):
             z.writestr("Snowhog/skin.dds",b"DDS test fixture")
         return path
 
-    def test_zip_installs_and_archives(self):
+    def test_zip_installs_and_deletes_without_backup(self):
         result=w.run("import",{"paths":[str(self.archive())]},"test")
         self.assertEqual(len(result),1)
         items=w.run("installed",{},"test")["items"]
         self.assertEqual(len(items),1)
         target=self.game/"UserSkins"/result[0]
         self.assertTrue(any(target.rglob("*.dds")))
-        backup=Path(w.run("archive",{"id":items[0]["id"]},"test"))
-        self.assertTrue((backup/target.name).is_dir())
+        self.assertEqual(w.run("delete_skins",{"ids":[items[0]["id"]]},"test"),1)
+        self.assertFalse(target.exists())
         self.assertEqual(w.run("installed",{},"test")["items"],[])
+        self.assertEqual({p.name for p in self.game.iterdir()},{"config.blk","UserSkins"})
 
-    def test_bulk_remove_validates_whole_selection_and_undo_restores(self):
+    def test_bulk_delete_validates_selection_and_preserves_unselected_files(self):
         skins=self.game/"UserSkins"
-        for name in ("One","Two"):
-            folder=skins/name
-            folder.mkdir()
-            (folder/"skin.blk").write_text("test")
-        with self.assertRaises(ValueError):
-            w.run("archive_skins",{"ids":["One","Missing"]},"test")
-        self.assertTrue((skins/"One").is_dir())
-        result=w.run("archive_skins",{"ids":["One","Two"]},"test")
+        folder=skins/"One"
+        folder.mkdir()
+        (folder/"skin.blk").write_text("test")
+        loose=skins/"Two.blk"
+        loose.write_text("test")
+        keep=skins/"keep.txt"
+        keep.write_text("keep")
+        for invalid in ("Missing","keep.txt","../config.blk"):
+            with self.assertRaises(ValueError):
+                w.run("delete_skins",{"ids":["One",invalid]},"test")
+            self.assertTrue(folder.is_dir())
+        self.assertEqual(w.run("delete_skins",{"ids":["One","Two.blk","One"]},"test"),2)
+        self.assertEqual(list(skins.iterdir()),[keep])
+        self.assertEqual(keep.read_text(),"keep")
         self.assertEqual(w.run("installed",{},"test")["items"],[])
-        self.assertTrue((Path(result["path"])/"One"/"skin.blk").exists())
-        (skins/"Two").mkdir()
-        with self.assertRaises(ValueError):
-            w.run("restore_skins",{"token":result["token"]},"test")
-        self.assertFalse((skins/"One").exists())
-        (skins/"Two").rmdir()
-        self.assertEqual(w.run("restore_skins",{"token":result["token"]},"test"),2)
-        self.assertEqual(len(w.run("installed",{},"test")["items"]),2)
+        self.assertEqual({p.name for p in self.game.iterdir()},{"config.blk","UserSkins"})
 
     def test_installed_infers_vehicle_and_reads_old_and_new_manifest_entries(self):
         skins=self.game/"UserSkins"
