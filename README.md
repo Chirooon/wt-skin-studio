@@ -4,7 +4,9 @@ An unofficial Windows desktop app for browsing, installing, and organizing War T
 
 **[Download v4.0.6 for Windows (x64)](https://github.com/Chirooon/wt-skin-studio/releases/download/v4.0.6/WT-Skin-Studio-4.0.6-windows-x64-setup.exe)** | [Release notes and checksums](https://github.com/Chirooon/wt-skin-studio/releases/tag/v4.0.6)
 
-**The feature I'm most proud of: automatic vehicle detection.** Switch vehicles in the War Thunder hangar and WT Skin Studio follows along. It shows WT Live skins for the vehicle you just picked, so you don't have to type its name or sift through skins for the wrong one. If the game doesn't report your vehicle, **Choose vehicle** still lets you pick it manually.
+The part I'm proudest of is that **the app knows which vehicle you picked**. Switch vehicles in the War Thunder hangar and it pulls up WT Live skins for that one. No typing out the name again or digging through skins for the wrong variant.
+
+**One known bug:** ships don't always get picked up automatically. For all three of you who play Naval: open **Choose vehicle > Naval** and pick your ship there. You can still browse and install skins for it.
 
 - Browse WT Live by vehicle, preview the original artwork, and install to the game's UserSkins folder.
 - Pick a vehicle by nation, class, or Realistic Battles battle rating.
