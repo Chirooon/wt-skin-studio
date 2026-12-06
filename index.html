@@ -2,65 +2,158 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#10141a"><title>WT Skin Studio</title>
+  <meta name="theme-color" content="#17181a"><title>WT Skin Studio</title>
   <link rel="icon" href="/icon.png">
 </head>
 <body>
-  <svg class="icon-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><symbol id="icon-download" viewBox="0 0 24 24"><path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4"/></symbol><symbol id="icon-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14-4L4 9m0 0V4m0 5h5m-5 4a8 8 0 0 0 14 4l2-2m0 0v5m0-5h-5"/></symbol><symbol id="icon-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></symbol><symbol id="icon-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="5" cy="6" r=".65"/><circle cx="5" cy="12" r=".65"/><circle cx="5" cy="18" r=".65"/></symbol><symbol id="icon-star" viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-2.9-5.6 2.9 1.1-6.2L3 9.6l6.2-.9z"/></symbol><symbol id="icon-folder" viewBox="0 0 24 24"><path d="M3 19V6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1Z"/></symbol><symbol id="icon-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="m10 3-.8 2.2-1.6.9L5.3 6l-2 3.4 1.6 1.7v1.8l-1.6 1.7 2 3.4 2.3-.1 1.6.9.8 2.2h4l.8-2.2 1.6-.9 2.3.1 2-3.4-1.6-1.7v-1.8l1.6-1.7-2-3.4-2.3.1-1.6-.9L14 3z"/></symbol><symbol id="icon-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5m0-8v.1"/></symbol><symbol id="icon-pin" viewBox="0 0 24 24"><path d="M16 3 21 8l-3 1-3 5v3l-2 2-4-4-4 4m4-4-4-4 2-2h3l5-3z"/></symbol><symbol id="icon-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></symbol><symbol id="icon-chevron" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol><symbol id="icon-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol><symbol id="icon-delete" viewBox="0 0 24 24"><path d="M4 7h16m-14 0 1 13h10l1-13M9 7V4h6v3m-5 4v5m4-5v5"/></symbol><symbol id="icon-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v5h4m-9 5h6m-6 4h6"/></symbol><symbol id="icon-external" viewBox="0 0 24 24"><path d="M13 5h6v6m0-6-9 9m7-1v6H5V7h6"/></symbol><symbol id="icon-image" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="9.5" r="1.5"/><path d="m5 17 4-4 3 3 4-5 4 4"/></symbol><symbol id="icon-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol><symbol id="icon-sound" viewBox="0 0 24 24"><path d="M5 9v6h4l5 4V5L9 9zm12 0a4 4 0 0 1 0 6m2-8a7 7 0 0 1 0 10"/></symbol><symbol id="icon-arrowRight" viewBox="0 0 24 24"><path d="m10 6 6 6-6 6"/></symbol><symbol id="icon-arrowLeft" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></symbol></svg>
+  <svg class="icon-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><symbol id="icon-download" viewBox="0 0 24 24"><path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4"/></symbol><symbol id="icon-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14-4L4 9m0 0V4m0 5h5m-5 4a8 8 0 0 0 14 4l2-2m0 0v5m0-5h-5"/></symbol><symbol id="icon-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></symbol><symbol id="icon-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="5" cy="6" r=".65"/><circle cx="5" cy="12" r=".65"/><circle cx="5" cy="18" r=".65"/></symbol><symbol id="icon-star" viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-2.9-5.6 2.9 1.1-6.2L3 9.6l6.2-.9z"/></symbol><symbol id="icon-folder" viewBox="0 0 24 24"><path d="M3 19V6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1Z"/></symbol><symbol id="icon-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="m10 3-.8 2.2-1.6.9L5.3 6l-2 3.4 1.6 1.7v1.8l-1.6 1.7 2 3.4 2.3-.1 1.6.9.8 2.2h4l.8-2.2 1.6-.9 2.3.1 2-3.4-1.6-1.7v-1.8l1.6-1.7-2-3.4-2.3.1-1.6-.9L14 3z"/></symbol><symbol id="icon-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5m0-8v.1"/></symbol><symbol id="icon-pin" viewBox="0 0 24 24"><path d="M16 3 21 8l-3 1-3 5v3l-2 2-4-4-4 4m4-4-4-4 2-2h3l5-3z"/></symbol><symbol id="icon-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></symbol><symbol id="icon-chevron" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol><symbol id="icon-minimize" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol><symbol id="icon-maximize" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="1"/></symbol><symbol id="icon-restore" viewBox="0 0 24 24"><path d="M9 5h10v10"/><rect x="5" y="9" width="10" height="10" rx="1"/></symbol><symbol id="icon-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol><symbol id="icon-delete" viewBox="0 0 24 24"><path d="M4 7h16m-14 0 1 13h10l1-13M9 7V4h6v3m-5 4v5m4-5v5"/></symbol><symbol id="icon-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v5h4m-9 5h6m-6 4h6"/></symbol><symbol id="icon-external" viewBox="0 0 24 24"><path d="M13 5h6v6m0-6-9 9m7-1v6H5V7h6"/></symbol><symbol id="icon-image" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="9.5" r="1.5"/><path d="m5 17 4-4 3 3 4-5 4 4"/></symbol><symbol id="icon-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol><symbol id="icon-sound" viewBox="0 0 24 24"><path d="M5 9v6h4l5 4V5L9 9zm12 0a4 4 0 0 1 0 6m2-8a7 7 0 0 1 0 10"/></symbol><symbol id="icon-arrowRight" viewBox="0 0 24 24"><path d="m10 6 6 6-6 6"/></symbol><symbol id="icon-arrowLeft" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></symbol></svg>
   <div class="shell">
-    <aside class="rail">
-      <div class="brand"><img src="/icon.png" alt=""><div><strong>WT Skin Studio</strong><small>Skin manager</small></div></div>
-      <div class="nav-group"><span class="eyebrow">WORKSPACE</span>
-        <button data-nav="browse" class="selected"><span data-icon="grid"></span> Browse WT Live</button>
+    <header class="app-bar window-bar">
+      <div class="window-drag brand" data-tauri-drag-region>
+        <strong><span>WT</span> Skin Studio</strong>
+      </div>
+      <nav class="navigation" aria-label="Workspace">
+        <button data-nav="browse" class="selected" aria-current="page"><span data-icon="grid"></span> Browse</button>
         <button data-nav="installed"><span data-icon="folder"></span> Installed <span class="count" id="badge">0</span></button>
         <button data-nav="favorites"><span data-icon="star"></span> Favorites</button>
+      </nav>
+      <div class="window-drag window-spacer" aria-hidden="true" data-tauri-drag-region></div>
+      <nav class="app-tools" aria-label="App">
+        <button data-nav="settings" title="Settings" aria-label="Settings"><span data-icon="settings"></span></button>
+        <button data-nav="about" title="About" aria-label="About"><span data-icon="info"></span></button>
+      </nav>
+      <div class="window-controls" role="group" aria-label="Window controls" hidden>
+        <button id="window-minimize" type="button" aria-label="Minimize" title="Minimize"><span data-icon="minimize"></span></button>
+        <button id="window-maximize" type="button" aria-label="Maximize" title="Maximize"><span data-icon="maximize"></span></button>
+        <button id="window-close" type="button" aria-label="Close window" title="Close window"><span data-icon="close"></span></button>
       </div>
-      <div class="rail-end">
-        <button data-nav="settings"><span data-icon="settings"></span> Settings</button>
-        <button data-nav="about"><span data-icon="info"></span> About</button>
-        <div class="connection"><i id="rail-dot"></i><div><strong id="rail-status">Connecting…</strong><small>LOCAL HANGAR · 8111</small></div></div>
-      </div>
-    </aside>
+    </header>
     <main>
       <section id="browse">
-        <div class="topline"><span>Browse WT Live</span><button id="refresh" class="ghost"><span data-icon="refresh"></span><span>Refresh</span></button></div>
-        <header class="hero">
-          <div class="hero-copy"><div class="hero-status"><span class="eyebrow" id="vehicle-mode">AUTO DETECT</span><span id="hero-badges" aria-hidden="true"></span></div><h1 id="vehicle-title">Your hangar</h1>
+        <header class="page-heading">
+          <h1>Community skins</h1>
+          <button id="refresh" class="ghost"><span data-icon="refresh"></span> Refresh</button>
+        </header>
+        <div class="browse-workspace">
+          <div class="catalog">
+            <div class="section-title"><p id="feed-ledger" aria-live="polite">WT Live</p><div class="view-toggle"><button id="grid-mode" class="active" aria-label="Grid view" title="Grid view"><span data-icon="grid"></span></button><button id="list-mode" aria-label="List view" title="List view"><span data-icon="list"></span></button></div></div>
+            <div class="toolbar">
+              <label class="search"><span data-icon="search"></span><input id="query" type="search" aria-label="Search skins" placeholder="Search skin names, tags…" autocomplete="off"><kbd>Ctrl K</kbd></label>
+              <select id="sort" aria-label="Sort"><option value="downloads">Most downloaded</option><option value="created">Newest</option><option value="rating">Most liked</option><option value="comments">Most discussed</option></select>
+              <button id="pbr" class="ghost" aria-pressed="false">PBR only</button>
+            </div>
+            <p id="feed-state" class="message" aria-live="polite"></p>
+            <p id="feed-loading" class="visually-hidden" role="status"></p><div id="grid" class="grid"></div><button id="more" class="ghost more" hidden>Load more</button>
+          </div>
+        <aside class="hero" aria-label="Vehicle filter">
+          <div class="hangar-heading"><strong>Hangar</strong><span class="connection"><i id="rail-dot"></i><span id="rail-status">Connecting…</span></span></div>
+          <div id="hero-render" class="hero-art" aria-hidden="true"></div>
+          <div class="hero-copy"><div class="hero-status"><h2 id="vehicle-title" hidden></h2><span id="hero-badges" aria-hidden="true"></span></div>
             <p id="vehicle-caption">Launch War Thunder or choose a vehicle manually.</p>
             <div class="actions"><button id="pick-vehicle" class="primary">Choose vehicle <span data-icon="chevron"></span></button><button id="auto" class="ghost">Use hangar</button><button id="all" class="ghost">All vehicles</button><button id="pin-vehicle" class="ghost vehicle-pin" aria-label="Pin vehicle" hidden><span data-icon="pin"></span></button></div><div id="quick-vehicles" hidden></div>
           </div>
-          <div id="hero-render" class="hero-art" aria-hidden="true"></div>
-        </header>
-        <div class="section-title"><div><h2>Community skins</h2><p id="feed-ledger">WT Live camouflages</p></div><div class="view-toggle"><button id="grid-mode" class="active" aria-label="Grid view" title="Grid view"><span data-icon="grid"></span></button><button id="list-mode" aria-label="List view" title="List view"><span data-icon="list"></span></button></div></div>
-        <div class="toolbar">
-          <label class="search"><span data-icon="search"></span><input id="query" type="search" placeholder="Search skin names, tags…" autocomplete="off"><kbd>Ctrl K</kbd></label>
-          <select id="sort" aria-label="Sort"><option value="downloads">Most downloaded</option><option value="created">Newest</option><option value="rating">Most liked</option><option value="comments">Most discussed</option></select>
-          <button id="pbr" class="ghost" aria-pressed="false">PBR only</button>
+        </aside>
         </div>
-        <p id="feed-state" class="message" aria-live="polite"></p>
-        <div id="grid" class="grid"></div><button id="more" class="ghost more" hidden>Load more</button>
       </section>
-      <section id="installed" hidden><div class="topline"><span>Library</span></div><h1>Installed skins</h1><p class="muted">Skins in your War Thunder UserSkins directory.</p>
-        <div class="actions spacing"><button data-folder class="primary"><span data-icon="folder"></span> Open UserSkins</button><button id="installed-refresh" class="ghost"><span data-icon="refresh"></span> Scan again</button></div><div id="installed-list" class="entry-list"></div>
+      <section id="installed" hidden>
+        <header class="page-heading installed-heading">
+          <div><h1>Installed skins</h1><p id="installed-summary" class="muted" aria-live="polite"></p></div>
+          <div class="actions">
+            <button data-folder class="ghost"><span data-icon="folder"></span> Open UserSkins</button>
+            <button id="installed-refresh" class="ghost"><span data-icon="refresh"></span> Rescan</button>
+          </div>
+        </header>
+        <div class="installed-toolbar" id="installed-toolbar" hidden>
+          <label class="installed-select-all"><input id="installed-all" type="checkbox"> Select all</label>
+          <span id="installed-selection" class="muted" aria-live="polite"></span>
+          <button id="installed-remove" class="ghost btn-delete" disabled><span data-icon="delete"></span> Remove selected</button>
+        </div>
+        <div id="installed-list" class="installed-list"></div>
       </section>
-      <section id="favorites" hidden><div class="topline"><span>Library</span></div><h1>Favorites</h1><p class="muted">Keep your favorite skins one click away.</p><div id="favorite-list" class="grid spacing"></div></section>
-      <section id="settings" hidden><div class="topline"><span>Preferences</span></div><h1>Settings</h1>
-        <div class="panel spacing"><h2>War Thunder installation</h2><p id="game-path" class="mono">No game folder detected.</p><p id="skins-path" class="muted mono"></p>
-        <div class="actions"><button id="folder-pick" class="primary">Choose folder</button><button id="folder-detect" class="ghost">Auto-detect</button><button data-folder class="ghost"><span data-icon="folder"></span> Open UserSkins</button></div></div>
-        <div class="panel spacing"><h2>Feedback</h2><p class="muted">A short tone when a skin download starts, finishes or fails.</p><div class="actions"><label class="sound-control"><input type="checkbox" id="sound-enabled"> Download sounds</label><button id="preview-sound" class="ghost"><span data-icon="sound"></span> Play preview</button></div></div>
-        <div class="panel spacing"><h2>Diagnostics</h2><p class="muted">Check the local hangar service and WT Live.</p><div class="actions"><button id="diagnose" class="ghost">Run checks</button><button id="refresh-catalog" class="ghost">Refresh vehicle catalog</button></div><pre id="diagnostic-output"></pre></div>
-        <div class="panel spacing"><h2>Session log</h2><pre id="event-log" aria-live="off"></pre></div>
+      <section id="favorites" hidden><h1>Favorites</h1><p class="muted">Skins you saved while browsing WT Live.</p><div id="favorite-list" class="grid spacing"></div></section>
+      <section id="settings" hidden>
+        <h1>Settings</h1>
+        <section class="settings-group" aria-labelledby="settings-folders">
+          <h2 id="settings-folders">Game folders</h2>
+          <div class="settings-list">
+            <div class="setting-row">
+              <div><h3>War Thunder</h3><p id="game-path" class="setting-path">No game folder selected.</p></div>
+              <div class="actions"><button id="folder-detect" class="ghost">Find automatically</button><button id="folder-pick" class="ghost">Choose folder</button></div>
+            </div>
+            <div class="setting-row">
+              <div><h3>Installed skins</h3><p id="skins-path" class="setting-path"></p></div>
+              <button data-folder class="ghost"><span data-icon="folder"></span> Open folder</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="settings-group" aria-labelledby="settings-sound">
+          <h2 id="settings-sound">Sound</h2>
+          <div class="settings-list">
+            <div class="setting-row">
+              <div><h3 id="sound-label">Download sounds</h3><p id="sound-help">Play a sound when a download starts, finishes, or fails.</p></div>
+              <input class="setting-switch" type="checkbox" role="switch" id="sound-enabled" aria-labelledby="sound-label" aria-describedby="sound-help">
+            </div>
+            <div class="setting-row">
+              <h3>Preview sounds</h3>
+              <div class="actions">
+                <button class="ghost" data-preview-sound="start"><span data-icon="sound"></span> Start</button>
+                <button class="ghost" data-preview-sound="done"><span data-icon="sound"></span> Complete</button>
+                <button class="ghost" data-preview-sound="error"><span data-icon="sound"></span> Failed</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="settings-group" aria-labelledby="settings-language">
+          <h2 id="settings-language">Language</h2>
+          <div class="settings-list"><div class="setting-row">
+            <label for="app-language">App language</label>
+            <select id="app-language"><option value="en">English</option><option value="ru">Русский</option></select>
+          </div></div>
+        </section>
+
+        <details class="settings-help">
+          <summary>Troubleshooting <span data-icon="chevron"></span></summary>
+          <div class="settings-help-body">
+            <div class="actions"><button id="diagnose" class="ghost">Check connections</button><button id="refresh-catalog" class="ghost">Refresh vehicle catalog</button></div>
+            <pre id="diagnostic-output"></pre>
+            <h3>Session log</h3><pre id="event-log" aria-live="off"></pre>
+          </div>
+        </details>
       </section>
-      <section id="about" hidden><div class="topline"><span>Information</span></div><h1>WT Skin Studio</h1><p class="muted">A desktop manager for War Thunder community camouflages.</p>
-        <div class="panel spacing"><span class="eyebrow">VERSION 4.0.5</span><h2>New interface. Same workflow.</h2><p class="muted">Built with Tauri, Rust and TypeScript. The original Python backend is bundled with the app. Not affiliated with Gaijin Entertainment.</p></div></section>
+      <section id="about" hidden><h1>WT Skin Studio</h1><p class="muted">A desktop manager for War Thunder community camouflages.</p>
+        <div class="panel spacing"><h2>Version 4.0.6</h2><p class="muted">WT Skin Studio is an independent project. War Thunder and WT Live are operated by Gaijin Entertainment.</p></div></section>
     </main>
-    <footer><span id="footer-state">Starting the app…</span><div id="drop" role="group" aria-label="Import a skin"><span data-icon="download"></span><button id="import-files" class="link">Import files</button><button id="import-dir" class="link">Import folder</button><small>or drop here</small></div></footer>
+    <footer><span id="footer-state" role="status">Starting the app…</span><div id="drop" role="group" aria-label="Import a skin"><button id="import-dir" class="link"><span data-icon="folder"></span> Import folder</button><small>or drop a folder</small></div></footer>
   </div>
-  <dialog id="vehicle-dialog" aria-labelledby="vehicle-picker-title"><div class="dialog-head"><div><span class="eyebrow">WT LIVE CATALOG</span><h2 id="vehicle-picker-title">Choose vehicle</h2></div><button class="ghost close" data-close="vehicle-dialog" aria-label="Close"><span data-icon="close"></span></button></div>
-    <div class="picker-filters"><label class="search"><span data-icon="search"></span><input id="vehicle-query" type="search" aria-label="Search vehicles" placeholder="Search name or ID, e.g. Leopard or B-29" autocomplete="off"></label><select id="vehicle-nation" aria-label="Filter by nation"><option value="">All nations</option></select></div>
+  <dialog id="vehicle-dialog" aria-labelledby="vehicle-picker-title"><div class="dialog-head"><div><h2 id="vehicle-picker-title">Choose vehicle</h2></div><button class="ghost close" data-close="vehicle-dialog" aria-label="Close"><span data-icon="close"></span></button></div>
+    <div class="picker-filters"><label class="search vehicle-search"><span data-icon="search"></span><input id="vehicle-query" type="search" aria-label="Search vehicles" placeholder="Search by vehicle name or ID" autocomplete="off"></label><details id="vehicle-nation" class="nation-picker"><summary><span id="vehicle-nation-label">All nations</span><span data-icon="chevron"></span></summary><div id="vehicle-nations" class="nation-options" role="group" aria-label="Filter by nation"></div></details></div>
     <div id="vehicle-categories" class="vehicle-categories" role="group" aria-label="Vehicle type"></div>
+    <div class="picker-refinements">
+      <select id="vehicle-sort" aria-label="Sort vehicles">
+        <option value="match">Best match</option><option value="br-asc">BR · Low to high</option>
+        <option value="br-desc">BR · High to low</option><option value="skins">Most skins</option><option value="name">Name · A–Z</option>
+      </select>
+      <select id="vehicle-br" aria-label="Filter by Realistic Battles rating"><option value="">Any RB rating</option></select>
+      <label class="sound-control"><input type="checkbox" id="vehicle-with-skins"> Has skins</label>
+    </div>
     <p id="catalog-state" class="muted" role="status"></p><div id="vehicle-results" class="vehicle-results"></div></dialog>
-  <dialog id="details" class="detail"><div id="detail-content"></div></dialog>
+  <dialog id="remove-all-dialog" aria-labelledby="remove-all-title">
+    <form method="dialog">
+      <h2 id="remove-all-title">Remove all installed skins?</h2>
+      <p id="remove-all-message" class="muted"></p>
+      <div class="actions">
+        <button class="ghost" value="cancel" autofocus>Cancel</button>
+        <button class="primary" value="remove">Remove all</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="details" class="detail" aria-labelledby="detail-title"><div id="detail-content"></div></dialog>
+  <dialog id="image-viewer" aria-label="Skin image preview">
+    <img id="image-viewer-art" alt="">
+    <button id="image-viewer-close" class="ghost close" aria-label="Close image"><span data-icon="close"></span></button>
+  </dialog>
   <div id="toasts" aria-live="polite"></div>
   <script type="module" src="/src/main.ts"></script>
 </body></html>

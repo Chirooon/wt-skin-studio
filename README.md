@@ -1,48 +1,35 @@
 # WT Skin Studio
 
-An unofficial Windows app for browsing and installing War Thunder community skins.
+An unofficial Windows desktop app for browsing, installing, and organizing War Thunder community skins.
+
+**[Download v4.0.6 for Windows (x64)](https://github.com/Chirooon/wt-skin-studio/releases/download/v4.0.6/WT-Skin-Studio-4.0.6-windows-x64-setup.exe)** | [Release notes and checksums](https://github.com/Chirooon/wt-skin-studio/releases/tag/v4.0.6)
+
+- Browse WT Live by vehicle, preview the original artwork, and install to the game's UserSkins folder.
+- Pick a vehicle by nation, class, or Realistic Battles battle rating. The app can also follow the vehicle selected in War Thunder.
+- Import unpacked skin folders, save favorites, and pin frequently used vehicles.
+- View installed skins and compatible vehicles. Remove one skin or a selection, with a recovery copy and Undo.
+- Use the app in English or Russian.
 
 ## Showcase
 
-[![15-second WT Skin Studio showcase](docs/showcase.gif)](docs/showcase.mp4)
+[![WT Skin Studio 4.0.6 showcase](docs/showcase-poster.jpg)](docs/showcase.mp4)
 
-[Open the MP4](docs/showcase.mp4) · [Browse skins](docs/browse.png) · [Choose a vehicle](docs/vehicle-picker.png) · [Installed library](docs/installed.png)
-
-*The actual 4.0.5 interface, rendered with example data.*
-
-- Detects the selected vehicle when the game reports its ID. Pick a vehicle manually when it doesn't.
-- Browse WT Live by vehicle, preview skins, and install to the game's UserSkins folder.
-- Import compatible ZIPs or unpacked skins. Save favorite skins, pin vehicles, and reopen recent vehicles.
+[Here's a quick look at how it works](docs/showcase.mp4). I used real WT Live skins for the demo.
 
 ## Install
 
-Open the [Releases](../../releases) page and download the latest Windows x64 setup from **Assets**. For 4.0.5, choose **WT-Skin-Studio-4.0.5-windows-x64-setup.exe**, not the source archive.
+Download **WT-Skin-Studio-4.0.6-windows-x64-setup.exe** from [Releases](https://github.com/Chirooon/wt-skin-studio/releases) and run it on Windows 10 or 11 (x64). The installer supports English and Russian. In the app, switch languages under **Settings → App language**.
 
-1. Run the setup on Windows 10 or 11 (x64). It installs for your Windows user. No Python, Rust or Node.js installation is needed.
-2. Open WT Skin Studio. If the game folder isn't found, select the folder containing the game in Settings.
-3. Pick a vehicle, choose a compatible skin, and use its install button. Select the custom camouflage in War Thunder.
+If War Thunder isn't found automatically, choose its installation folder in Settings. Internet access is needed for WT Live and for WebView2 setup if it isn't already installed. No separate Python, Rust, or Node.js installation is needed to run the app.
 
-Internet access is needed for WT Live and for WebView2 setup if that runtime is missing. War Thunder is not included. The 4.0.5 preview installer is unsigned; see the [Microsoft SmartScreen guidance](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation). Don't disable Windows security tools to install it.
-
-## Known limitations
-
-Some vessels do not report a vehicle ID in the hangar; use **Choose vehicle > Naval** and confirm the nation. The app depends on availability of WT Live and the War Thunder Wiki. For a bug report, note the app version and vehicle variant, and redact personal paths or account information from screenshots and logs.
-
-## About
-
-WT Skin Studio is an independent project. It is not affiliated with or endorsed by Gaijin Entertainment. The app displays vehicle imagery, flags, and class icons served by War Thunder's wiki services and links to community content hosted on WT Live. The installer does not include game files or downloaded skins. War Thunder and its artwork belong to the relevant rights holders. See the accompanying third-party notices for bundled components.
+The installer is unsigned. Compare the SHA-256 with `SHA256SUMS.txt` in the release assets. Do not disable Windows security tools to run it.
 
 ## Build from source
 
-On Windows x64, install Node.js 24, Python 3.12, Rust with the MSVC toolchain,
-and Visual Studio C++ Build Tools with Windows SDK 26100. Run this from the repository root:
+On Windows x64, install Node.js 24, Python 3.12, Rust with the MSVC toolchain, and Visual Studio C++ Build Tools with Windows SDK 26100. Run `.\Build-Windows.ps1` from PowerShell to install dependencies, build the bundled backend and app, and place the versioned installer in `Release`.
 
-```powershell
-powershell -NoProfile -File .\Build-Windows.ps1
-```
+The repository includes the extracted Python backend needed to build the app. The original Python/Qt desktop program is not required.
 
-Find the versioned setup in `Release`. The included `backend/legacy_core.py`
-is the compatibility backend used by the app; the previous standalone GUI
-is not part of this source distribution. For checks, run
-`.venv\Scripts\python.exe -B backend\test_worker.py -q` and
-`node --test src/vehicle-picker.test.mjs`.
+## About
+
+WT Skin Studio is an independent project. It is not affiliated with or endorsed by Gaijin Entertainment. The app loads War Thunder Wiki imagery and links to WT Live community content. See the accompanying third-party notices for bundled components.

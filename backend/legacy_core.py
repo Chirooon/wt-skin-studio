@@ -1,4 +1,4 @@
-# Extracted compatibility backend; kept here so this source distribution can build independently.
+# Generated from the provided original. Edit the original adapter, not this file.
 from __future__ import annotations
 import os, re, html, json, time, threading, zipfile, shutil, tempfile, traceback
 from pathlib import Path

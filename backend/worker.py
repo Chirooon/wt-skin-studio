@@ -1,7 +1,8 @@
 """Tauri's private stdio bridge for the original WT Skin Studio Python backend."""
-import json, os, re, shutil, stat, sys, tempfile, threading, time, zipfile
+import base64, json, os, re, shutil, stat, sys, tempfile, threading, time, zipfile
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
+from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlparse, urljoin
 import requests
@@ -15,6 +16,7 @@ CHANGE=threading.RLock()
 CATALOG=threading.Lock()
 CANCEL_LOCK=threading.Lock()
 CANCEL={}
+ARCHIVES={}
 tls=threading.local()
 catalog=old.VehicleCatalog()
 
@@ -179,7 +181,7 @@ def feed(a):
     error=next((m for m in messages if "request failed" in m or "returned an error" in m or "response keys" in m),None)
     if error:
         raise RuntimeError(error)
-    return {"posts":[serialize_post(x) for x in posts],"hasMore":len(posts)>=old.FEED_PAGE_SIZE}
+    return {"posts":[{**serialize_post(x),"vehicle_slug":slug} for x in posts],"hasMore":len(posts)>=old.FEED_PAGE_SIZE}
 
 def safe_entry(name):
     segs=name.replace(chr(92),"/").rstrip("/").split("/")
@@ -226,7 +228,7 @@ def entry_paths(root,names):
             out.append(p)
     return out
 
-def activate(stage,root,result,post=""):
+def activate(stage,root,result,post="",info=None):
     if not result.success:
         raise ValueError(result.message)
     entries=entry_paths(stage,result.installed_folders)
@@ -247,7 +249,9 @@ def activate(stage,root,result,post=""):
             dest=old.unique_folder_path(root,p.name)
             p.rename(dest); created.append(dest)
         if post:
-            old_manifest[post]=[p.name for p in created]
+            previous=old_manifest.get(post)
+            previous=previous if isinstance(previous,dict) else {}
+            old_manifest[post]={**previous, **(info or {}), "folders":[p.name for p in created]}
             save("manifest.json",old_manifest)
     except Exception:
         for p in created:
@@ -261,6 +265,8 @@ def import_paths(a,req):
     paths=[Path(p) for p in a.get("paths",[])]
     if not paths or len(paths)>old.MAX_ZIP_FILES or any(is_link(p) for p in paths):
         raise ValueError("Pick a skin ZIP, extracted folder or .blk and textures.")
+    if a.get("folders_only") and any(not p.is_dir() for p in paths):
+        raise ValueError("Unpack the ZIP first, then import the folder.")
     for p in paths:
         if p.is_file() and p.suffix.lower()==".zip":
             check_zip(p)
@@ -329,41 +335,172 @@ def download(a,req):
                     res=old.ZipSkinInstaller(stage).install_zip(path,str(a.get("title","Skin"))[:120])
                     post=str(a.get("post",""))
                     if not re.fullmatch(r"https://live\.warthunder\.com/post/\d+/[A-Za-z-]+/",post): post=""
-                    return activate(stage,dest,res,post)
+                    info={}
+                    title=str(a.get("title",""))[:200]
+                    thumbnail=str(a.get("thumbnail",""))
+                    vehicle=str(a.get("vehicle","")).lower()
+                    if title: info["title"]=title
+                    if trusted(thumbnail): info["thumbnail"]=thumbnail
+                    if re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,139}",vehicle):info["vehicle"]=vehicle
+                    return activate(stage,dest,res,post,info)
     finally:
         with CANCEL_LOCK:
             CANCEL.pop(req,None)
+
+def installed_catalog():
+    with CATALOG:
+        if catalog.loaded:
+            entries=catalog.all_vehicles()
+        else:
+            cached=read(catalog._cache_path(),{})
+            local=old.VehicleCatalog()
+            if isinstance(cached,dict) and cached:
+                local._build(cached)
+            entries=local.all_vehicles()
+    return {entry.slug.lower():entry for entry in entries}
+
+def installed_vehicle(path, vehicles):
+    def identify(asset):
+        name=asset.casefold().strip().split("/")[-1].rstrip("*")
+        name=Path(name).stem
+        while name:
+            if name in vehicles:
+                return vehicles[name]
+            name=name.rpartition("_")[0]
+        return None
+
+    configs=path.rglob("*.blk") if path.is_dir() else (path,)
+    matches={}
+    for index, config in enumerate(configs):
+        if index>=24: break
+        if is_link(config) or (path.is_dir() and not config.resolve().is_relative_to(path.resolve())):continue
+        assets=[]
+        try:
+            with config.open("rb") as f:
+                contents=f.read(96*1024).decode("utf-8-sig",errors="replace")
+            assets=re.findall(r'from\s*:\s*t\s*=\s*"([^"]+)"',contents)
+        except OSError:
+            pass
+        for asset in [config.name,*assets]:
+            match=identify(asset)
+            if match:matches[match.slug]=match
+    if not matches and path.is_dir():
+        match=vehicles.get(path.name.casefold())
+        if match:matches[match.slug]=match
+    return list(matches.values())
 
 def installed():
     try: dest=skins_root()
     except ValueError: return {"items":[],"manifest":{}}
     if not dest.is_dir(): return {"items":[],"manifest":{}}
+    index={}; by_name={}
+    for post,record in manifest().items():
+        info=record if isinstance(record,dict) else {}
+        names=info.get("folders",[]) if info else record
+        if isinstance(names,list):
+            kept=[p.name for p in entry_paths(dest,names)]
+            if kept:index[post]=kept
+            for name in kept:by_name[name]=(post,info)
+    vehicles=installed_catalog()
     items=[]
     for p in sorted(dest.iterdir(),key=lambda x:x.name.casefold()):
         if is_link(p) or p.name.startswith("."):continue
         if p.is_dir() and any(p.rglob("*.blk")):
-            items.append({"id":p.name,"title":p.name,"kind":"folder","size":old.dir_total_size(p)})
+            item={"id":p.name,"title":p.name,"kind":"folder","size":old.dir_total_size(p)}
         elif p.is_file() and p.suffix.lower()==".blk":
-            items.append({"id":p.name,"title":p.stem,"kind":"loose configuration","size":p.stat().st_size})
-    index={}
-    for post,names in manifest().items():
-        if isinstance(names,dict): names=names.get("folders",[])
-        if isinstance(names,list):
-            kept=[p.name for p in entry_paths(dest,names)]
-            if kept:index[post]=kept
+            item={"id":p.name,"title":p.stem,"kind":"loose configuration","size":p.stat().st_size}
+        else:
+            continue
+        post,info=by_name.get(p.name,("",{}))
+        matches=installed_vehicle(p,vehicles)
+        preferred=vehicles.get(info.get("vehicle",""))
+        if preferred:
+            matches=[preferred,*(v for v in matches if v.slug!=preferred.slug)]
+        item["vehicles"]=[asdict(v) for v in matches]
+        if post:item["post"]=post
+        if info.get("title"):item["title"]=info["title"]
+        if trusted(info.get("thumbnail")):item["thumbnail"]=info["thumbnail"]
+        items.append(item)
     return {"items":items,"manifest":index}
 
-def archive_skin(a):
+class PostPreview(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.thumbnail=""
+    def handle_starttag(self,tag,attrs):
+        values=dict(attrs)
+        if tag=="meta" and values.get("property")=="og:image":
+            self.thumbnail=values.get("content") or ""
+
+def installed_preview(a):
+    post=a.get("post","")
+    if not isinstance(post,str) or not re.fullmatch(r"https://live\.warthunder\.com/post/\d+/[A-Za-z-]+/",post):
+        return ""
+    if post not in manifest():return ""
+    try:
+        response=requests.get(post,timeout=(4,6),allow_redirects=False)
+        if response.status_code!=200:return ""
+        parser=PostPreview()
+        parser.feed(response.text)
+        if trusted(parser.thumbnail):return parser.thumbnail
+    except requests.RequestException:
+        pass
+    return ""
+
+def archive_skins(ids):
     with CHANGE:
         dest=skins_root()
-        choices=entry_paths(dest,[a.get("id","")])
-        if not choices:raise ValueError("The installed skin was not found.")
-        p=choices[0]
-        if not p.is_dir() and p.suffix.lower()!=".blk":
-            raise ValueError("Not a skin folder or a configuration.")
+        choices=entry_paths(dest,ids)
+        if len(choices)!=len(ids):
+            raise ValueError("An installed skin was not found. Scan again before removing it.")
+        if any(not (p.is_dir() and any(p.rglob("*.blk")) or p.is_file() and p.suffix.lower()==".blk") for p in choices):
+            raise ValueError("The selection includes an item that is not an installed skin.")
         back=Path(tempfile.mkdtemp(prefix=".wtstudio-backup-",dir=dest.parent))
-        p.rename(back/p.name)
-        return str(back)
+        moved=[]
+        try:
+            for p in choices:
+                p.rename(back/p.name)
+                moved.append(p)
+        except OSError:
+            for p in reversed(moved):(back/p.name).rename(p)
+            back.rmdir()
+            raise
+        ARCHIVES[back.name]=(dest,back,[p.name for p in choices])
+        return {"token":back.name,"path":str(back)}
+
+def restore_skins(token):
+    with CHANGE:
+        record=ARCHIVES.get(token)
+        if not record:raise ValueError("This removal can no longer be undone.")
+        dest,back,names=record
+        if skins_root()!=dest or is_link(back):
+            raise ValueError("The original skin folder is no longer available.")
+        choices=entry_paths(back,names)
+        if len(choices)!=len(names) or any((dest/name).exists() or is_link(dest/name) for name in names):
+            raise ValueError("A skin already exists at the original location or a recovery copy is missing.")
+        moved=[]
+        try:
+            for p in choices:
+                p.rename(dest/p.name)
+                moved.append(p)
+        except OSError:
+            for p in reversed(moved):(dest/p.name).rename(p)
+            raise
+        ARCHIVES.pop(token,None)
+        try:back.rmdir()
+        except OSError:pass
+        return len(moved)
+
+def vehicle_symbols():
+    url="https://wiki.warthunder.com/fonts/symbols_skyquake.8298d7e5eee788d26016.ttf"
+    try:
+        with requests.get(url,timeout=(4,6),allow_redirects=False,stream=True) as response:
+            if response.status_code!=200:return ""
+            data=response.raw.read(32769,decode_content=True)
+            if len(data)>32768 or not data.startswith(bytes((0,1,0,0))):return ""
+            return base64.b64encode(data).decode("ascii")
+    except (requests.RequestException,OSError):
+        return ""
 
 def run(cmd,a,req):
     if cmd=="ping":return {"runtime":"Original Python backend"}
@@ -385,7 +522,15 @@ def run(cmd,a,req):
         save("favorites.json",[u for u in data[:3000] if isinstance(u,str) and u.startswith("https://live.warthunder.com/post/")])
         return True
     if cmd=="installed":return installed()
-    if cmd=="archive":return archive_skin(a)
+    if cmd=="installed_preview":return installed_preview(a)
+    if cmd=="vehicle_symbols":return vehicle_symbols()
+    if cmd=="archive":return archive_skins([a.get("id","")])["path"]
+    if cmd=="archive_skins":
+        ids=a.get("ids")
+        if not isinstance(ids,list) or not ids or not all(isinstance(item,str) for item in ids):
+            raise ValueError("Select at least one skin to remove.")
+        return archive_skins(list(dict.fromkeys(ids)))
+    if cmd=="restore_skins":return restore_skins(str(a.get("token","")))
     if cmd=="import":return import_paths(a,req)
     if cmd=="download":return download(a,req)
     if cmd=="cancel":

@@ -18,3 +18,5 @@ src-tauri/binaries/
 *.p12
 *.pem
 *.key
+
+.superdesign/

@@ -24,17 +24,44 @@ export function classUrl(type:string,role=''){
 }
 export const artUrl=(slug:string)=>/^[a-z0-9][a-z0-9_.-]{0,139}$/.test(slug)?'https://static.encyclopedia.warthunder.com/slots/'+encodeURIComponent(slug)+'.png':'';
 const compact=(v:string)=>v.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]/g,'');
-export function filterVehicles(list:Vehicle[],query:string,type='',nation=''){
+export type VehicleSort = 'match' | 'br-asc' | 'br-desc' | 'skins' | 'name';
+type VehicleFilters = {
+  sort?: VehicleSort;
+  ratings?: Readonly<Record<string, number>>;
+  rating?: number;
+  withSkins?: boolean;
+};
+
+// The Wiki encodes ratings in thirds above 1.0.
+export const formatBattleRating = (index: number) => (1 + index / 3).toFixed(1);
+export function vehicleRating(ratings: Readonly<Record<string, number>>, slug: string) {
+  return own(ratings, slug) ? ratings[slug] : undefined;
+}
+
+export function filterVehicles(list:Vehicle[],query:string,type='',nation='',filters:VehicleFilters={}){
+  const {sort = 'match', ratings = {}, rating, withSkins} = filters;
   const whole=compact(query);
   const tokens=query.trim().split(/\s+/).map(compact).filter(Boolean);
   return list.flatMap(v=>{
     if((type&&type!==v.vehicle_type)||(nation&&nation!==v.country))return [];
+    const br = vehicleRating(ratings, v.slug);
+    if ((rating !== undefined && br !== rating) || (withSkins && v.skin_count <= 0)) return [];
     const name=compact(v.name),slug=compact(v.slug);
     const fields=[name,slug,compact(nationName(v.country)),compact(v.country),compact(v.vehicle_type),compact(v.vehicle_class),'britain'===v.country?'uk':''];
     if(!tokens.every(token=>fields.some(f=>f.includes(token))))return [];
     const rank=!whole?0:whole===name?4:whole===slug?3:name.startsWith(whole)?2:slug.startsWith(whole)?1:0;
-    return [{v,rank}];
-  }).sort((a,b)=>b.rank-a.rank||Number(b.v.skin_count>0)-Number(a.v.skin_count>0)||a.v.name.localeCompare(b.v.name)).map(x=>x.v);
+    return [{v,rank,br}];
+  }).sort((a,b)=>{
+    const byName = a.v.name.localeCompare(b.v.name);
+    if (sort === 'name') return byName;
+    if (sort === 'skins') return b.v.skin_count - a.v.skin_count || byName;
+    if (sort === 'br-asc' || sort === 'br-desc') {
+      if (a.br === undefined) return b.br === undefined ? byName : 1;
+      if (b.br === undefined) return -1;
+      return (sort === 'br-asc' ? a.br - b.br : b.br - a.br) || byName;
+    }
+    return b.rank-a.rank||Number(b.v.skin_count>0)-Number(a.v.skin_count>0)||byName;
+  }).map(x=>x.v);
 }
 export function vehicleHistory(value:unknown,limit:number):Vehicle[]{
   if(!Array.isArray(value))return [];

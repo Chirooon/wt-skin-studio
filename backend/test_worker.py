@@ -54,6 +54,59 @@ class BackendTests(unittest.TestCase):
         self.assertTrue((backup/target.name).is_dir())
         self.assertEqual(w.run("installed",{},"test")["items"],[])
 
+    def test_bulk_remove_validates_whole_selection_and_undo_restores(self):
+        skins=self.game/"UserSkins"
+        for name in ("One","Two"):
+            folder=skins/name
+            folder.mkdir()
+            (folder/"skin.blk").write_text("test")
+        with self.assertRaises(ValueError):
+            w.run("archive_skins",{"ids":["One","Missing"]},"test")
+        self.assertTrue((skins/"One").is_dir())
+        result=w.run("archive_skins",{"ids":["One","Two"]},"test")
+        self.assertEqual(w.run("installed",{},"test")["items"],[])
+        self.assertTrue((Path(result["path"])/"One"/"skin.blk").exists())
+        (skins/"Two").mkdir()
+        with self.assertRaises(ValueError):
+            w.run("restore_skins",{"token":result["token"]},"test")
+        self.assertFalse((skins/"One").exists())
+        (skins/"Two").rmdir()
+        self.assertEqual(w.run("restore_skins",{"token":result["token"]},"test"),2)
+        self.assertEqual(len(w.run("installed",{},"test")["items"]),2)
+
+    def test_installed_infers_vehicle_and_reads_old_and_new_manifest_entries(self):
+        skins=self.game/"UserSkins"
+        for name in ("Original","Updated"):
+            folder=skins/name
+            folder.mkdir()
+            (folder/"skin.blk").write_text('replace_tex { from:t="b-29_c*" to:t="skin.dds" }')
+        w.save("wt_vehicle_catalog.json",{"vehicle":{"variants":[
+            {"value":"b-29","name":"B-29A-BN","dep":{"vehicleCountry":["usa"],"vehicleType":["aircraft"]}},
+            {"value":"f_16a_block_10","name":"F-16A","dep":{"vehicleCountry":["usa"],"vehicleType":["aircraft"]}}
+        ]}})
+        old_post="https://live.warthunder.com/post/123/en/"
+        new_post="https://live.warthunder.com/post/124/en/"
+        thumbnail="https://cdn.gaijin.net/preview.png"
+        w.save("manifest.json",{old_post:["Original"],new_post:{"folders":["Updated"],"title":"New Title","thumbnail":thumbnail,"vehicle":"f_16a_block_10"}})
+        result=w.run("installed",{},"test")
+        original,updated=result["items"]
+        self.assertEqual(result["manifest"][old_post],["Original"])
+        self.assertEqual(original["post"],old_post)
+        self.assertEqual(original["vehicles"][0]["name"],"B-29A-BN")
+        self.assertEqual([v["slug"] for v in updated["vehicles"]],["f_16a_block_10","b-29"])
+        self.assertEqual(updated["title"],"New Title")
+        self.assertEqual(updated["thumbnail"],thumbnail)
+
+    def test_folder_only_import_rejects_archive_before_installing(self):
+        with self.assertRaisesRegex(ValueError,"Unpack the ZIP first"):
+            w.run("import",{"paths":[str(self.archive())],"folders_only":True},"test")
+        self.assertEqual(w.run("installed",{},"test")["items"],[])
+        folder=self.base/"Unpacked"
+        folder.mkdir()
+        (folder/"skin.blk").write_text("test")
+        (folder/"skin.dds").write_bytes(b"test texture")
+        self.assertEqual(len(w.run("import",{"paths":[str(folder)],"folders_only":True},"test")),1)
+
     def test_import_folder_and_loose_files(self):
         folder=self.base/"Local"
         folder.mkdir()
