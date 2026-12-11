@@ -27,6 +27,18 @@ $bundle=Join-Path $project 'src-tauri\target\release\bundle\nsis'
 $bundleName=$cfg.productName+'_'+$cfg.version+'_x64-setup.exe'
 $expected=Join-Path $bundle $bundleName
 $began=Get-Date
+# Public binaries must not contain the Windows account's build paths.
+$profilePath=[Environment]::GetFolderPath('UserProfile')
+if(-not $profilePath){throw 'Could not resolve the Windows profile for path remapping.'}
+$remap="--remap-path-prefix=$profilePath=/build"
+if($env:CARGO_ENCODED_RUSTFLAGS){
+    $env:CARGO_ENCODED_RUSTFLAGS += [string][char]31 + $remap
+} elseif($env:RUSTFLAGS){
+    if($profilePath.Contains(' ')){throw 'Use CARGO_ENCODED_RUSTFLAGS rather than RUSTFLAGS for a profile path containing spaces.'}
+    $env:RUSTFLAGS += ' '+$remap
+} else {
+    $env:CARGO_ENCODED_RUSTFLAGS=$remap
+}
 & npm.cmd run tauri build
 if($LASTEXITCODE -ne 0){throw "Tauri build exit code: $LASTEXITCODE"}
 $installer=Get-Item -LiteralPath $expected -ErrorAction Stop

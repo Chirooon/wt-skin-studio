@@ -363,6 +363,11 @@ progress { display: block; width: 100%; height: 6px; accent-color: var(--highlig
   gap: 12px 20px; padding: 14px 16px;
 }
 .setting-row + .setting-row { border-top: 1px solid var(--line); }
+.install-target-tag {
+  display: inline-block; vertical-align: middle; margin-inline-start: .4em;
+  padding: .2em .55em; border: 1px solid var(--line); border-radius: 6px;
+  color: var(--muted); font-size: 11px; font-weight: 600; white-space: nowrap;
+}
 .setting-row h3, .settings-help h3 { margin: 0; font-size: 13px; font-weight: 650; }
 .setting-row p { margin-top: 3px; color: var(--muted); font-size: 12px; }
 .setting-path { overflow-wrap: anywhere; }
@@ -400,7 +405,11 @@ progress { display: block; width: 100%; height: 6px; accent-color: var(--highlig
 }
 .installed-select-all { display: flex; align-items: center; gap: 7px; }
 #installed-selection { font-size: 12px; }
-#installed-remove { margin-left: auto; }
+.installed-toolbar { flex-wrap: wrap; }
+.installed-selection-actions { margin-left: auto; }
+.installed-target-control { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12px; }
+.installed-copy-result { font-size: 12px; margin: 0 2px 10px; }
+.installed-copy-result:empty { display: none; }
 .installed-toolbar input, .installed-check { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 .installed-list { display: grid; gap: 8px; }
 .installed-row {

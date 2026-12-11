@@ -57,8 +57,15 @@
       </section>
       <section id="installed" hidden>
         <header class="page-heading installed-heading">
-          <div><h1>Installed skins</h1><p id="installed-summary" class="muted" aria-live="polite"></p></div>
+          <div><h1>Installed skins <span id="installed-target" class="install-target-tag">Live game</span></h1><p id="installed-summary" class="muted" aria-live="polite"></p></div>
           <div class="actions">
+            <label class="installed-target-control">
+              <span>Install target</span>
+              <select id="installed-target-picker">
+                <option value="live" selected>Live game</option>
+                <option value="dev">Dev Server</option>
+              </select>
+            </label>
             <button data-folder class="ghost"><span data-icon="folder"></span> Open UserSkins</button>
             <button id="installed-refresh" class="ghost"><span data-icon="refresh"></span> Rescan</button>
           </div>
@@ -66,8 +73,12 @@
         <div class="installed-toolbar" id="installed-toolbar" hidden>
           <label class="installed-select-all"><input id="installed-all" type="checkbox"> Select all</label>
           <span id="installed-selection" class="muted" aria-live="polite"></span>
-          <button id="installed-remove" class="ghost btn-delete" disabled><span data-icon="delete"></span> Remove selected</button>
+          <div class="actions installed-selection-actions">
+            <button id="installed-copy" class="ghost" disabled>Copy selected to Dev</button>
+            <button id="installed-remove" class="ghost btn-delete" disabled><span data-icon="delete"></span> Remove selected</button>
+          </div>
         </div>
+        <p id="installed-copy-result" class="muted installed-copy-result" role="status"></p>
         <div id="installed-list" class="installed-list"></div>
       </section>
       <section id="favorites" hidden><h1>Favorites</h1><p class="muted">Skins you saved while browsing WT Live.</p><div id="favorite-list" class="grid spacing"></div></section>
@@ -77,12 +88,40 @@
           <h2 id="settings-folders">Game folders</h2>
           <div class="settings-list">
             <div class="setting-row">
+              <div><h3 id="install-target-label">Install skins to</h3><p id="install-target-help">Downloads, imports and installed skins use this game folder.</p></div>
+              <select id="install-target" aria-labelledby="install-target-label" aria-describedby="install-target-help">
+                <option value="live" selected>Live game</option>
+                <option value="dev">Dev Server</option>
+              </select>
+            </div>
+            <div class="setting-row">
               <div><h3>War Thunder</h3><p id="game-path" class="setting-path">No game folder selected.</p></div>
               <div class="actions"><button id="folder-detect" class="ghost">Find automatically</button><button id="folder-pick" class="ghost">Choose folder</button></div>
             </div>
             <div class="setting-row">
               <div><h3>Installed skins</h3><p id="skins-path" class="setting-path"></p></div>
               <button data-folder class="ghost"><span data-icon="folder"></span> Open folder</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="settings-group" aria-labelledby="settings-skin-copy">
+          <h2 id="settings-skin-copy">Live and Dev skins</h2>
+          <div class="settings-list">
+            <div class="setting-row">
+              <div><h3>Dev Server</h3><p id="dev-status" role="status">Checking for a Dev installation.</p></div>
+              <button id="check-builds" type="button" class="ghost">Check folders</button>
+            </div>
+            <div class="setting-row">
+              <div><h3 id="mirror-label">Also install in the other build</h3><p id="mirror-help">Copy new downloads and imports to both builds. Existing folders are never overwritten.</p></div>
+              <input class="setting-switch" type="checkbox" role="switch" id="mirror-install" disabled aria-labelledby="mirror-label" aria-describedby="mirror-help dev-status">
+            </div>
+            <div class="setting-row">
+              <div><h3>Copy installed skins</h3><p>Copy skin folders without moving them. Folders with the same name are skipped.</p><p id="skin-copy-result" role="status"></p></div>
+              <div class="actions">
+                <button id="copy-live-dev" type="button" class="ghost" disabled>Live to Dev</button>
+                <button id="copy-dev-live" type="button" class="ghost" disabled>Dev to Live</button>
+              </div>
             </div>
           </div>
         </section>
@@ -123,7 +162,7 @@
         </details>
       </section>
       <section id="about" hidden><h1>WT Skin Studio</h1><p class="muted">A desktop manager for War Thunder community camouflages.</p>
-        <div class="panel spacing"><h2>Version 4.0.9</h2><p class="muted">WT Skin Studio is an independent project. War Thunder and WT Live are operated by Gaijin Entertainment.</p></div></section>
+        <div class="panel spacing"><h2>Version 4.0.10</h2><p class="muted">WT Skin Studio is an independent project. War Thunder and WT Live are operated by Gaijin Entertainment.</p></div></section>
     </main>
     <footer><span id="footer-state" role="status">Starting the app…</span><div id="drop" role="group" aria-label="Import a skin"><button id="import-dir" class="link"><span data-icon="folder"></span> Import folder</button><small>or drop a folder</small></div></footer>
   </div>

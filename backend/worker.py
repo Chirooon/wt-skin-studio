@@ -7,6 +7,8 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import urlparse, urljoin
 import requests
 import legacy_core as old
+from skin_copy import copy_skin_folder, copy_skin_folders
+from skin_names import skin_folder_name
 
 STATE=Path(os.environ.get("LOCALAPPDATA") or Path.home())/"com.wtskinstudio.desktop"
 LEGACY=old.settings_dir()
@@ -49,21 +51,108 @@ def trusted(url):
     except (ValueError,TypeError):
         return False
 
-def game_root(candidate=None):
-    raw=candidate or read(STATE/"settings.json",{}).get("wt_dir") or read(LEGACY/"wt_skin_manager_settings.json",{}).get("wt_dir")
-    p=Path(raw).expanduser() if raw else old.WarThunderPathDetector.detect()
-    if not p or not p.is_dir():
-        return None
-    if p.name.lower()=="userskins":
+INSTALL_TARGETS={"live":"Live","dev":"Dev"}
+
+def is_dev_path(path):
+    if not path:
+        return False
+    p=Path(path)
+    if p.name.casefold()=="userskins":
         p=p.parent
-    if not any((p/n).exists() for n in ("launcher.exe","aces.exe","win64/aces.exe","config.blk","UserSkins")):
+    name=re.sub(r"[^a-z0-9]","",p.name.casefold())
+    return name in {"warthunderdev","warthunderdevserver","warthunderdevelopment","wtdev","wtdevserver"}
+
+def legacy_game(config):
+    return config.get("wt_dir") or read(LEGACY/"wt_skin_manager_settings.json",{}).get("wt_dir")
+
+def saved_games():
+    config=read(STATE/"settings.json",{})
+    prior=legacy_game(config)
+    paths=config.get("game_paths")
+    if not isinstance(paths,dict):
+        paths={"dev" if is_dev_path(prior) else "live":str(prior)} if prior else {}
+    target=config.get("install_target","live")
+    return (target if target in INSTALL_TARGETS else "live"), paths, prior
+
+def install_target(args=None):
+    target=(args or {}).get("target")
+    if target is None:
+        return saved_games()[0]
+    if target not in INSTALL_TARGETS:
+        raise ValueError("Invalid installation target.")
+    return target
+
+def validate_game(raw):
+    if not raw:
+        return None
+    p=Path(raw).expanduser()
+    if p.name.casefold()=="userskins":
+        p=p.parent
+    if not p.is_dir() or not any((p/n).is_file() for n in ("launcher.exe","aces.exe","win64/aces.exe","config.blk")):
         return None
     return p.resolve()
 
-def skins_root(create=False,override=None):
-    p=override or game_root()
+def fixed_windows_drives():
+    if os.name!="nt" or not hasattr(os,"listdrives"):
+        return []
+    import ctypes
+    get_type=ctypes.windll.kernel32.GetDriveTypeW
+    get_type.argtypes=[ctypes.c_wchar_p]
+    # Do not probe network or removable drives.
+    return [Path(d) for d in os.listdrives() if get_type(d)==3]
+
+def steam_live_folder(path):
+    if not path:
+        return False
+    return (path.name.casefold()=="war thunder" and path.parent.name.casefold()=="common"
+            and path.parent.parent.name.casefold()=="steamapps")
+
+def detect_game(target):
+    steam=old.WarThunderPathDetector.find_steam_libraries()
+    drives=fixed_windows_drives()
+    if target=="live":
+        extra=[drive/name for drive in drives for name in ("SteamLibrary","Steam")]
+        program_x86=os.environ.get("PROGRAMFILES(X86)")
+        if program_x86:
+            extra.append(Path(program_x86)/"Steam")
+        steam.extend(lib for lib in extra if (lib/"steamapps"/"appmanifest_236390.acf").is_file())
+        candidates=[*(lib/"steamapps"/"common"/"War Thunder" for lib in dict.fromkeys(steam)),*old.COMMON_WT_PATHS]
+    else:
+        names=("WarThunderDev","War Thunder Dev","War Thunder Dev Server")
+        bases=[Path(os.environ["LOCALAPPDATA"])] if os.environ.get("LOCALAPPDATA") else []
+        # A standalone Dev launcher can reside on a separate Windows drive.
+        bases.extend(d/"Users"/Path.home().name/"AppData"/"Local" for d in drives)
+        for var in ("PROGRAMFILES","PROGRAMFILES(X86)"):
+            if os.environ.get(var):
+                bases.append(Path(os.environ[var]))
+        bases.extend(d/"Games" for d in drives)
+        bases.extend(lib/"steamapps"/"common" for lib in steam)
+        candidates=[base/name for base in dict.fromkeys(bases) for name in names]
+    for candidate in candidates:
+        try:
+            path=validate_game(candidate)
+        except OSError:
+            continue
+        if path and is_dev_path(path)==(target=="dev"):
+            return path
+    return None
+
+def game_root(target=None):
+    selected,paths,_=saved_games()
+    target=target or selected
+    raw=paths.get(target)
+    if not raw:
+        return detect_game(target)
+    path=validate_game(raw)
+    if (target=="live" and is_dev_path(path)) or (target=="dev" and steam_live_folder(path)):
+        return None
+    return path
+
+def skins_root(create=False,override=None,target=None):
+    target=target or install_target()
+    p=override or game_root(target)
     if not p:
-        raise ValueError("Choose your War Thunder installation folder first.")
+        raise ValueError(f"Choose your War Thunder {INSTALL_TARGETS[target]} installation folder first.")
     p=p.resolve()
     target=p/"UserSkins"
     def validate():
@@ -82,14 +171,153 @@ def skins_root(create=False,override=None):
         validate()
     return target
 
-def game_settings(p):
-    settings={"game":str(p) if p else "", "skins":""}
+def game_settings(p,target):
+    settings={"game":str(p) if p else "", "skins":"","target":target}
     if p:
         try:
-            settings["skins"]=str(skins_root(create=True,override=p))
+            settings["skins"]=str(skins_root(create=True,override=p,target=target))
         except (ValueError,OSError) as exc:
             settings["userskinsError"]=str(exc)
     return settings
+
+def other_target(target):
+    return "dev" if target=="live" else "live"
+
+def mirror_enabled():
+    return read(STATE/"settings.json",{}).get("mirror_installs") is True
+
+def all_game_settings(target):
+    roots={key:game_root(key) for key in INSTALL_TARGETS}
+    available={key:root is not None for key,root in roots.items()}
+    if roots["live"] and roots["live"]==roots["dev"]:
+        available["dev"]=False
+    return {**game_settings(roots[target],target),
+            "available":available,"mirrorEnabled":mirror_enabled()}
+
+def remember_settings(patch):
+    cfg=read(STATE/"settings.json",{})
+    save("settings.json",{**cfg,**patch})
+
+def copy_destination(source_root,target,create=False):
+    opposite=other_target(target)
+    result=skins_root(create=False,target=opposite)
+    if os.path.normcase(str(result.resolve()))==os.path.normcase(str(source_root.resolve())):
+        raise ValueError("Live and Dev must use different UserSkins folders.")
+    if create:
+        return skins_root(create=True,target=opposite)
+    return result
+
+def mirror_snapshot(root,target):
+    if not mirror_enabled(): return False,None
+    try:
+        return True,copy_destination(root,target)
+    except (ValueError,OSError):
+        return True,None
+
+def merge_copy_manifest(source_target,destination_target,names,destination_root):
+    good={name.casefold() for name in names}
+    if not good: return
+    target_data=manifest(destination_target)
+    for post,entry in manifest(source_target).items():
+        info=entry if isinstance(entry,dict) else {}
+        source_names=entry.get("folders",[]) if isinstance(entry,dict) else entry
+        if not isinstance(source_names,list): continue
+        additions=[name for name in source_names if isinstance(name,str) and name.casefold() in good]
+        if not additions: continue
+        previous=target_data.get(post) or []
+        previous_names=previous.get("folders",[]) if isinstance(previous,dict) else previous
+        prior=[path.name for path in entry_paths(destination_root,previous_names if isinstance(previous_names,list) else [])]
+        fields=previous if isinstance(previous,dict) else {}
+        target_data[post]={**info,**fields,"folders":list(dict.fromkeys([*prior,*additions]))}
+    save(manifest_file(destination_target),target_data)
+
+def finish_install(a,root,target,names,mirror):
+    enabled,expected=mirror
+    outcome={"names":names}
+    if enabled:
+        opposite=other_target(target)
+        report={"target":opposite,"copied":0,"skipped":0,"failed":0,"errors":[]}
+        outcome["mirror"]=report
+        try:
+            if expected is None:
+                raise ValueError(f"{INSTALL_TARGETS[opposite]} UserSkins was not available at the start of this install.")
+            if copy_destination(root,target)!=expected:
+                raise ValueError("The other game folder changed during this install. Retry or use Copy installed skins.")
+            dest=copy_destination(root,target,create=True)
+        except (ValueError,OSError) as exc:
+            report["failed"]=len(names)
+            report["errors"].append(str(exc))
+        else:
+            copied=[]
+            for name in names:
+                try:
+                    if copy_skin_folder(root/name,dest):
+                        report["copied"]+=1
+                        copied.append(name)
+                    else:
+                        report["skipped"]+=1
+                except (ValueError,OSError) as exc:
+                    report["failed"]+=1
+                    if len(report["errors"])<5:
+                        report["errors"].append(str(exc))
+            try:
+                merge_copy_manifest(target,opposite,copied,dest)
+            except OSError:
+                report["errors"].append("Skins copied, but source links could not be saved.")
+    return outcome if a.get("details") else names
+
+def copy_selected(target,ids):
+    # Do not accept paths or discover additional skins. The IDs are names from Installed.
+    if (not isinstance(ids,list) or not ids or not all(isinstance(name,str)
+            and name and not name.startswith(".") and not any(c in name for c in "/\\:\x00")
+            and Path(name).name==name for name in ids)):
+        raise ValueError("Select installed camouflage folders to copy.")
+    with CHANGE:
+        source=skins_root(target=target)
+        destination=copy_destination(source,target)
+        report={"copied":0,"skipped":0,"failed":0,"errors":[],"names":[],"skipped_loose":0}
+        for name in dict.fromkeys(ids):
+            try:
+                matches=entry_paths(source,[name])
+                if not matches:
+                    raise ValueError("Skin was removed or cannot be copied. Rescan Installed.")
+                path=matches[0]
+                if not path.is_dir():
+                    if path.is_file() and path.suffix.casefold()==".blk":
+                        report["skipped"]+=1
+                        report["skipped_loose"]+=1
+                        continue
+                    raise ValueError("Not a camouflage folder.")
+                if not destination.is_dir():
+                    destination=copy_destination(source,target,create=True)
+                if copy_skin_folder(path,destination):
+                    report["copied"]+=1
+                    report["names"].append(path.name)
+                else:
+                    report["skipped"]+=1
+            except (ValueError,OSError) as exc:
+                report["failed"]+=1
+                if len(report["errors"])<5:
+                    report["errors"].append(f"{name}: {getattr(exc,'strerror',None) or exc}")
+        try:
+            merge_copy_manifest(target,other_target(target),report["names"],destination)
+        except OSError:
+            report["errors"].append("Skins copied, but source links could not be saved.")
+        return report
+
+def bulk_copy(target):
+    with CHANGE:
+        source=skins_root(target=target)
+        destination=copy_destination(source,target)
+        if not source.is_dir():
+            return {"copied":0,"skipped":0,"failed":0,"errors":[]}
+        destination=copy_destination(source,target,create=True)
+        report=copy_skin_folders(source,destination)
+        try:
+            merge_copy_manifest(target,other_target(target),report.get("names",[]),destination)
+        except OSError:
+            report["errors"].append("Skins copied, but source links could not be saved.")
+        return report
 
 VEHICLE_ID=re.compile(r"[a-z0-9][a-z0-9_.-]{0,139}",re.ASCII)
 MODEL_DIRS={"tankmodels","shipmodels","boatmodels","navalmodels","aircraftmodels","helicoptermodels","flightmodels"}
@@ -214,8 +442,14 @@ def check_zip(path):
 def is_link(p):
     return p.is_symlink() or getattr(p,"is_junction",lambda:False)()
 
-def manifest():
-    return read(STATE/"manifest.json",read(LEGACY/"installed_skins.json",{}))
+def manifest_file(target):
+    return f"manifest-{target}.json"
+
+def manifest(target):
+    _,_,prior=saved_games()
+    legacy_target="dev" if is_dev_path(prior) else "live"
+    fallback=read(STATE/"manifest.json",read(LEGACY/"installed_skins.json",{})) if target==legacy_target else {}
+    return read(STATE/manifest_file(target),fallback)
 
 def entry_paths(root,names):
     out=[]
@@ -227,13 +461,13 @@ def entry_paths(root,names):
             out.append(p)
     return out
 
-def activate(stage,root,result,post="",info=None):
+def activate(stage,root,result,post="",info=None,target="live",folder_title=None):
     if not result.success:
         raise ValueError(result.message)
     entries=entry_paths(stage,result.installed_folders)
     if not entries:
         raise ValueError("No compatible skin was found.")
-    old_manifest=manifest() if post else {}
+    old_manifest=manifest(target) if post else {}
     record=old_manifest.get(post) or []
     if isinstance(record,dict):
         record=record.get("folders") or []
@@ -244,14 +478,16 @@ def activate(stage,root,result,post="",info=None):
         for p in prior:
             b=rollback/p.name
             p.rename(b); moved.append((p,b))
-        for p in entries:
-            dest=old.unique_folder_path(root,p.name)
+        for index,p in enumerate(entries,1):
+            desired=p.name if folder_title is None else skin_folder_name(
+                folder_title,p.name,index if len(entries)>1 else None)
+            dest=old.unique_folder_path(root,desired)
             p.rename(dest); created.append((p,dest))
         if post:
             previous=old_manifest.get(post)
             previous=previous if isinstance(previous,dict) else {}
             old_manifest[post]={**previous, **(info or {}), "folders":[dest.name for _,dest in created]}
-            save("manifest.json",old_manifest)
+            save(manifest_file(target),old_manifest)
     except Exception:
         for source,dest in reversed(created):
             dest.rename(source)
@@ -261,11 +497,15 @@ def activate(stage,root,result,post="",info=None):
     return [dest.name for _,dest in created]
 
 def import_paths(a,req):
+    target=install_target(a)
     paths=[Path(p) for p in a.get("paths",[])]
     if not paths or len(paths)>old.MAX_ZIP_FILES or any(is_link(p) for p in paths):
         raise ValueError("Pick a skin ZIP, extracted folder or .blk and textures.")
     if a.get("folders_only") and any(not p.is_dir() for p in paths):
         raise ValueError("Unpack the ZIP first, then import the folder.")
+    with CHANGE:
+        expected=skins_root(target=target)
+        mirror=mirror_snapshot(expected,target)
     for p in paths:
         if p.is_file() and p.suffix.lower()==".zip":
             check_zip(p)
@@ -274,7 +514,9 @@ def import_paths(a,req):
                 if count>old.MAX_ZIP_FILES or is_link(child):
                     raise ValueError("Too many entries or a linked item in the imported folder.")
     with CHANGE:
-        dest=skins_root(True)
+        dest=skins_root(True,target=target)
+        if dest!=expected:
+            raise ValueError("The selected game folder changed during this import. Start it again.")
         with tempfile.TemporaryDirectory(prefix=".wtstudio-stage-",dir=dest.parent) as tmp:
             stage=Path(tmp); ins=old.ZipSkinInstaller(stage)
             folders=[]; loose=[]
@@ -291,12 +533,17 @@ def import_paths(a,req):
                 res=ins.install_loose_files(loose)
                 if not res.success: raise ValueError(res.message)
                 folders.extend(res.installed_folders)
-            return activate(stage,dest,old.DownloadResult(True,"Installed",folders))
+            names=activate(stage,dest,old.DownloadResult(True,"Installed",folders))
+            return finish_install(a,dest,target,names,mirror)
 
 def download(a,req):
     url=str(a.get("url",""))
     if not trusted(url):
         raise ValueError("This download is not on an official WT Live host.")
+    target=install_target(a)
+    with CHANGE:
+        dest=skins_root(True,target=target)
+        mirror=mirror_snapshot(dest,target)
     with CANCEL_LOCK:
         cancelled=CANCEL.setdefault(req,threading.Event())
     try:
@@ -319,19 +566,23 @@ def download(a,req):
                             if n>old.MAX_ZIP_SIZE: raise ValueError("Archive exceeds 2 GB.")
                             file.write(chunk)
                             if time.monotonic()-last>.12:
-                                send({"id":req,"event":{"stage":"Downloading","received":n,"total":total}})
+                                send({"id":req,"event":{"stage":"Downloading","received":n,"total":total,"target":target}})
                                 last=time.monotonic()
                     break
             else:
                 raise RuntimeError("Too many redirects.")
             if cancelled.is_set(): raise RuntimeError("Download cancelled.")
-            send({"id":req,"event":{"stage":"Installing","received":0,"total":0}})
+            send({"id":req,"event":{"stage":"Installing","received":0,"total":0,"target":target}})
             check_zip(path)
             with CHANGE:
-                dest=skins_root(True)
+                if skins_root(True,target=target)!=dest:
+                    raise ValueError("The selected game folder changed during this download. Start it again.")
                 with tempfile.TemporaryDirectory(prefix=".wtstudio-stage-",dir=dest.parent) as tmp2:
                     stage=Path(tmp2)
-                    res=old.ZipSkinInstaller(stage).install_zip(path,str(a.get("title","Skin"))[:120])
+                    supplied_title=str(a.get("title") or "").strip()[:250]
+                    archive_name=PurePosixPath(str(a.get("fileName") or "").replace(chr(92),"/")).stem
+                    folder_title=supplied_title or archive_name or "Skin"
+                    res=old.ZipSkinInstaller(stage).install_zip(path,skin_folder_name(folder_title))
                     post=str(a.get("post",""))
                     if not re.fullmatch(r"https://live\.warthunder\.com/post/\d+/[A-Za-z-]+/",post): post=""
                     info={}
@@ -341,7 +592,8 @@ def download(a,req):
                     if title: info["title"]=title
                     if trusted(thumbnail): info["thumbnail"]=thumbnail
                     if re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,139}",vehicle):info["vehicle"]=vehicle
-                    return activate(stage,dest,res,post,info)
+                    names=activate(stage,dest,res,post,info,target,folder_title)
+                    return finish_install(a,dest,target,names,mirror)
     finally:
         with CANCEL_LOCK:
             CANCEL.pop(req,None)
@@ -388,12 +640,12 @@ def installed_vehicle(path, vehicles):
         if match:matches[match.slug]=match
     return list(matches.values())
 
-def installed():
-    try: dest=skins_root()
+def installed(target):
+    try: dest=skins_root(target=target)
     except ValueError: return {"items":[],"manifest":{}}
     if not dest.is_dir(): return {"items":[],"manifest":{}}
     index={}; by_name={}
-    for post,record in manifest().items():
+    for post,record in manifest(target).items():
         info=record if isinstance(record,dict) else {}
         names=info.get("folders",[]) if info else record
         if isinstance(names,list):
@@ -435,7 +687,7 @@ def installed_preview(a):
     post=a.get("post","")
     if not isinstance(post,str) or not re.fullmatch(r"https://live\.warthunder\.com/post/\d+/[A-Za-z-]+/",post):
         return ""
-    if post not in manifest():return ""
+    if post not in manifest(install_target(a)):return ""
     try:
         response=requests.get(post,timeout=(4,6),allow_redirects=False)
         if response.status_code!=200:return ""
@@ -446,9 +698,9 @@ def installed_preview(a):
         pass
     return ""
 
-def delete_skins(ids):
+def delete_skins(ids,target):
     with CHANGE:
-        dest=skins_root()
+        dest=skins_root(target=target)
         choices=entry_paths(dest,ids)
         if len(choices)!=len(ids):
             raise ValueError("An installed skin was not found. Scan again before removing it.")
@@ -478,27 +730,56 @@ def run(cmd,a,req):
     if cmd=="hangar":return hangar()
     if cmd=="feed":return feed(a)
     if cmd=="settings":
-        p=game_root()
-        return {**game_settings(p),"favorites":read(STATE/"favorites.json",read(LEGACY/"favorites.json",[]))}
-    if cmd=="set_game":
-        raw=str(a.get("path","")); p=game_root(raw) if raw else old.WarThunderPathDetector.detect()
-        if not p:raise ValueError("War Thunder was not found. Choose its installation folder.")
-        resolved=p.resolve()
-        settings=game_settings(resolved)
-        save("settings.json",{"wt_dir":str(resolved)})
-        return settings
+        with CHANGE:
+            target=install_target()
+            return {**all_game_settings(target),"favorites":read(STATE/"favorites.json",read(LEGACY/"favorites.json",[]))}
+    if cmd=="set_mirror":
+        with CHANGE:
+            if not isinstance(a.get("enabled"),bool):
+                raise ValueError("Invalid mirror setting.")
+            remember_settings({"mirror_installs":a["enabled"]})
+            return all_game_settings(install_target())
+    if cmd=="copy_skins":
+        if a.get("source") not in INSTALL_TARGETS:
+            raise ValueError("Choose Live or Dev as the source.")
+        return bulk_copy(a["source"])
+    if cmd=="copy_selected_skins":
+        if a.get("source") not in INSTALL_TARGETS:
+            raise ValueError("Choose Live or Dev as the source.")
+        return copy_selected(a["source"],a.get("ids"))
+    if cmd in ("set_target","set_game"):
+        with CHANGE:
+            selected,paths,prior=saved_games()
+            target=install_target(a)
+            if cmd=="set_game":
+                raw=str(a.get("path",""))
+                path=validate_game(raw) if raw else detect_game(target)
+                if not path:
+                    raise ValueError(f"War Thunder {INSTALL_TARGETS[target]} was not found. Choose its installation folder.")
+                if target=="live" and is_dev_path(path):
+                    raise ValueError("This is a Dev installation. Select Dev Server before choosing this folder.")
+                if target=="dev" and steam_live_folder(path):
+                    raise ValueError("This is the Steam Live installation. Select Live game before choosing this folder.")
+                other="dev" if target=="live" else "live"
+                if game_root(other)==path:
+                    raise ValueError("Live and Dev must use different game folders.")
+                paths={**paths,target:str(path)}
+            else:
+                selected=target
+            remember_settings({"wt_dir":prior,"game_paths":paths,"install_target":selected})
+            return all_game_settings(selected)
     if cmd=="favorites":
         data=a.get("urls",[])
         save("favorites.json",[u for u in data[:3000] if isinstance(u,str) and u.startswith("https://live.warthunder.com/post/")])
         return True
-    if cmd=="installed":return installed()
+    if cmd=="installed":return installed(install_target(a))
     if cmd=="installed_preview":return installed_preview(a)
     if cmd=="vehicle_symbols":return vehicle_symbols()
     if cmd=="delete_skins":
         ids=a.get("ids")
         if not isinstance(ids,list) or not ids or not all(isinstance(item,str) for item in ids):
             raise ValueError("Select at least one skin to remove.")
-        return delete_skins(list(dict.fromkeys(ids)))
+        return delete_skins(list(dict.fromkeys(ids)),install_target(a))
     if cmd=="import":return import_paths(a,req)
     if cmd=="download":return download(a,req)
     if cmd=="cancel":
@@ -507,7 +788,7 @@ def run(cmd,a,req):
             if event:event.set()
         return bool(event)
     if cmd=="folder":
-        return str(skins_root(bool(a.get("create"))))
+        return str(skins_root(bool(a.get("create")),target=install_target(a)))
     if cmd=="diagnostics":
         v=hangar()
         try:

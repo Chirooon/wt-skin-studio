@@ -28,12 +28,15 @@ fn backend_path() -> Result<PathBuf> {
     if packaged.is_file() {
         return Ok(packaged);
     }
-    let arch = if cfg!(target_arch = "aarch64") { "aarch64" } else { "x86_64" };
-    let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("binaries")
-        .join(format!("wt-backend-{arch}-pc-windows-msvc.exe"));
-    if dev.is_file() {
-        return Ok(dev);
+    #[cfg(debug_assertions)]
+    {
+        let arch = if cfg!(target_arch = "aarch64") { "aarch64" } else { "x86_64" };
+        let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("binaries")
+            .join(format!("wt-backend-{arch}-pc-windows-msvc.exe"));
+        if dev.is_file() {
+            return Ok(dev);
+        }
     }
     Err("The bundled Python backend was not found. Run the project build script.".into())
 }
@@ -94,7 +97,7 @@ impl Bridge {
             }
         }
         loop {
-            let time = if cmd=="import" || cmd=="download" { 900 } else { 100 };
+            let time = if matches!(cmd, "copy_skins" | "copy_selected_skins" | "import" | "download") { 3600 } else { 100 };
             match rx.recv_timeout(Duration::from_secs(time)) {
                 Ok(msg) => {
                     if let Some(event) = msg.get("event") {
@@ -128,9 +131,9 @@ async fn request_progress(id: String, cmd: String, args: Value, on_event: Channe
         .await.map_err(|e|e.to_string())?
 }
 #[tauri::command]
-async fn show_userskins(id:String, bridge:State<'_,Arc<Bridge>>, app:tauri::AppHandle) -> Result<()> {
+async fn show_userskins(id:String, target:String, bridge:State<'_,Arc<Bridge>>, app:tauri::AppHandle) -> Result<()> {
     let b=Arc::clone(bridge.inner());
-    let path=tauri::async_runtime::spawn_blocking(move || b.send(&id,"folder",json!({"create":true}),None)).await.map_err(|e|e.to_string())??;
+    let path=tauri::async_runtime::spawn_blocking(move || b.send(&id,"folder",json!({"create":true,"target":target}),None)).await.map_err(|e|e.to_string())??;
     app.opener().open_path(path.as_str().ok_or("No UserSkins folder")?,None::<&str>).map_err(|e| e.to_string())
 }
 #[tauri::command]

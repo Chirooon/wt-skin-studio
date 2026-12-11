@@ -4580,7 +4580,7 @@ dependencies = [
 
 [[package]]
 name = "wt-skin-studio"
-version = "4.0.9"
+version = "4.0.10"
 dependencies = [
  "serde_json",
  "tauri",

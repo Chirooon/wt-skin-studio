@@ -59,6 +59,37 @@ Rescan|Обновить список
 Select all|Выбрать все
 Remove selected|Удалить выбранные
 Skins you saved while browsing WT Live.|Камуфляжи, сохранённые из WT Live.
+Install skins to|Устанавливать скины в
+Downloads, imports and installed skins use this game folder.|Загрузки, импорт и установленные скины используют эту папку игры.
+Live game|Основная версия
+Dev Server|Тестовый сервер
+Downloading to Dev Server|Загрузка для тестового сервера
+Downloading to Live game|Загрузка для основной версии
+Installing to Dev Server|Установка на тестовый сервер
+Installing to Live game|Установка в основную версию
+Could not change installation target|Не удалось изменить папку установки
+Live and Dev skins|Камуфляжи Live и Dev
+Checking for a Dev installation.|Поиск тестового клиента Dev.
+Check folders|Проверить папки
+Also install in the other build|Также устанавливать в другой клиент
+Copy new downloads and imports to both builds. Existing folders are never overwritten.|Копировать загрузки и импорт в оба клиента. Существующие папки не перезаписываются.
+Copy installed skins|Копирование установленных камуфляжей
+Copy skin folders without moving them. Folders with the same name are skipped.|Копировать папки, не перемещая их. Папки с тем же именем пропускаются.
+Live to Dev|Из Live в Dev
+Dev to Live|Из Dev в Live
+Dev Server not detected. Select Dev Server under Install skins to, then choose its game folder.|Клиент Dev не найден. Выберите Dev как цель установки и укажите папку игры.
+Dev Server detected. Choose the Live game folder to use both builds.|Клиент Dev найден. Укажите папку Live для работы с обоими клиентами.
+Dev Server and Live game detected.|Клиенты Dev и Live найдены.
+Copied|Скопировано
+Skipped|Пропущено
+Copying from Live to Dev…|Копирование из Live в Dev…
+Copying from Dev to Live…|Копирование из Dev в Live…
+Loose configurations skipped|Отдельные конфигурации пропущены
+Other build: some skins were not copied|Некоторые камуфляжи не скопированы в другой клиент
+Some skins could not be copied|Не удалось скопировать некоторые камуфляжи
+Could not copy skins|Не удалось скопировать камуфляжи
+Could not save mirroring setting|Не удалось сохранить настройку копирования
+Could not check game folders|Не удалось проверить папки игры
 Game folders|Папки игры
 No game folder selected.|Папка игры не выбрана.
 Find automatically|Найти автоматически
@@ -77,7 +108,13 @@ Troubleshooting|Диагностика
 Check connections|Проверить подключение
 Refresh vehicle catalog|Обновить каталог техники
 Session log|Журнал сеанса
-Version 4.0.9|Версия 4.0.9
+Install target|Целевая версия игры
+Copy selected to Live|Копировать выбранное в основную версию
+Copy selected to Dev|Копировать выбранное на Dev Server
+Both Live and Dev game folders must be detected.|Нужны папки основной версии и Dev Server.
+Select camouflage folders to copy.|Выберите папки камуфляжей для копирования.
+Existing camouflage folders will not be overwritten.|Существующие папки камуфляжей не будут перезаписаны.
+Version 4.0.10|Версия 4.0.10
 A desktop manager for War Thunder community camouflages.|Приложение для установки камуфляжей War Thunder.
 WT Skin Studio is an independent project. War Thunder and WT Live are operated by Gaijin Entertainment.|WT Skin Studio — независимый проект. War Thunder и WT Live принадлежат Gaijin Entertainment.
 Starting the app…|Запуск приложения…

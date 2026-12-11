@@ -11,9 +11,12 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import vehicleRatings from './vehicle-ratings.json';
 import {type Vehicle, type VehicleSort, formatBattleRating, vehicleRating, artUrl, classUrl, filterVehicles, flagUrl, nationName, nations, recordVehicle, vehicleCategories, vehicleHistory} from './vehicle-picker';
 type Post={post_id:string; lang_group:number; title:string; creator:string; thumbnail_url:string; images:string[]; download_count:number; likes:number; publication_date:string; post_url:string; download_url:string; file_name:string; file_size:number; description:string; pbr_ready:boolean; vehicle_slug?:string};
-type Settings={game:string; skins:string; favorites?:string[]; userskinsError?:string};
+type InstallTarget='live'|'dev';
+type Settings={game:string; skins:string; target:InstallTarget; favorites?:string[]; userskinsError?:string; available?:Record<InstallTarget,boolean>; mirrorEnabled?:boolean};
+type CopyReport={copied:number;skipped:number;failed:number;errors:string[];skipped_loose?:number};
+type InstallResult={names:string[];mirror?:CopyReport & {target:InstallTarget}};
 type Installed={id:string; title:string; kind:string; size:number; vehicles:Vehicle[]; post?:string; thumbnail?:string};
-type Progress={stage:string; received:number; total:number};
+type Progress={stage:string; received:number; total:number; target:InstallTarget};
 type Hangar={online:boolean;slug?:string|null;source?:'indicators'|'web'|null};
 type Page='browse'|'installed'|'favorites'|'settings'|'about';
 const q=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
@@ -54,7 +57,12 @@ let recentVehicles=vehicleHistory(readLocal('recentVehicles',[]),8);
 let pinnedVehicles=vehicleHistory(readLocal('pinnedVehicles',[]),3300);
 let vehicles:Vehicle[]=[], catalogOp:Promise<Vehicle[]>|undefined;
 let posts:Post[]=[], selectedPage=0, generation=0, feedLoading=false, hasMore=false, pbr=false;
-let game:Settings={game:'',skins:''}, hangar:Hangar={online:false}, polling=false;
+let game:Settings={game:'',skins:'',target:'live'}, hangar:Hangar={online:false}, polling=false;
+let switchingGame=false;
+const installTargetPicker=q<HTMLSelectElement>('install-target');
+const installedTargetPicker=q<HTMLSelectElement>('installed-target-picker');
+const targetName=(target:InstallTarget)=>target==='dev'?'Dev Server':'Live game';
+const mirrorSwitch=q<HTMLInputElement>('mirror-install');
 let installed:Installed[]=[], installedMap:Record<string,string[]>={};
 const installedSelection=new Set<string>();
 const installedPreviews=new Map<string,Promise<string>>();
@@ -133,10 +141,13 @@ function paintTransfer(root:HTMLElement,state?:Progress){
   root.hidden=!state;
   if(!state)return;
   const {percent,bytes}=progressParts(state);
-  root.querySelector('.transfer-stage')!.textContent=state.stage;
+  const stage=state.stage==='Downloading'?(state.target==='dev'?'Downloading to Dev Server':'Downloading to Live game')
+    :state.stage==='Installing'?(state.target==='dev'?'Installing to Dev Server':'Installing to Live game')
+    :tr(state.stage)+' · '+tr(targetName(state.target));
+  root.querySelector('.transfer-stage')!.textContent=tr(stage);
   root.querySelector('.transfer-meta')!.textContent=percent===null?bytes:percent+'%';
   const bar=root.querySelector('progress')!;
-  bar.setAttribute('aria-label',state.stage);
+  bar.setAttribute('aria-label',tr(stage));
   if(percent===null){
     bar.removeAttribute('value');
     if(bytes)bar.setAttribute('aria-valuetext',bytes);
@@ -166,7 +177,24 @@ function updateTransfer(key:string, state?:Progress){
   }
 }
 function applySettings(s:Settings){
+  const changed=game.target!==s.target||game.game!==s.game;
   game=s;
+  installTargetPicker.value=s.target;
+  installedTargetPicker.value=s.target;
+  syncCopyControls();
+  text('installed-target',targetName(s.target));
+  if(changed){
+    ++installedLoading;
+    installed=[];
+    installedMap={};
+    installedSelection.clear();
+    text('installed-copy-result','');
+    installedPreviews.clear();
+    text('badge','0');
+    renderInstalled();
+    if(view==='browse'&&posts.length)drawFeed();
+    if(view==='favorites')renderFavorites();
+  }
   text('game-path',game.game||'No game folder selected.');
   text('skins-path',game.userskinsError||game.skins||'Choose your War Thunder folder first.');
   if(s.favorites)favorites=new Set(s.favorites);
@@ -744,11 +772,20 @@ function paintInstalledSelection(){
   const selectAll=q<HTMLInputElement>('installed-all');
   selectAll.checked=available.length>0&&selected.length===available.length;
   selectAll.indeterminate=selected.length>0&&!selectAll.checked;
-  selectAll.disabled=changingInstalled||!available.length;
-  q<HTMLButtonElement>('installed-remove').disabled=changingInstalled||!selected.length;
+  const busy=switchingGame||changingInstalled;
+  selectAll.disabled=busy||!available.length;
+  q<HTMLButtonElement>('installed-remove').disabled=busy||!selected.length;
+  const copy=q<HTMLButtonElement>('installed-copy');
+  copy.textContent=tr(game.target==='live'?'Copy selected to Dev':'Copy selected to Live');
+  const both=Boolean(game.available?.live&&game.available?.dev);
+  copy.disabled=busy||!both||!selected.some(item=>item.kind==='folder');
+  copy.title=tr(!both?'Both Live and Dev game folders must be detected.':
+    !selected.some(item=>item.kind==='folder')?'Select camouflage folders to copy.':'Existing camouflage folders will not be overwritten.');
   text('installed-selection',selected.length?selected.length+' selected':'');
+  const selectableIds=new Set(available.map(item=>item.id));
   for(const checkbox of q('installed-list').querySelectorAll<HTMLInputElement>('.installed-check')){
     checkbox.checked=installedSelection.has(checkbox.value);
+    checkbox.disabled=busy||!selectableIds.has(checkbox.value);
     checkbox.closest('.installed-row')?.classList.toggle('is-selected',checkbox.checked);
   }
 }
@@ -774,7 +811,7 @@ function installedArtwork(item:Installed){
   else if(post){
     let preview=installedPreviews.get(post);
     if(!preview){
-      preview=api<string>('installed_preview',{post}).catch(()=> '');
+      preview=api<string>('installed_preview',{post,target:game.target}).catch(()=> '');
       installedPreviews.set(post,preview);
     }
     void preview.then(src=>{if(src)showPost(src);});
@@ -852,7 +889,7 @@ async function refreshInstalled(){
   if(!desktop){renderInstalled();return;}
   const generation=++installedLoading;
   try{
-    const result=await api<{items:Installed[];manifest:Record<string,string[]>}>('installed');
+    const result=await api<{items:Installed[];manifest:Record<string,string[]>}>('installed',{target:game.target});
     if(generation!==installedLoading)return;
     installed=result.items.map(item=>({...item,vehicles:item.vehicles??[]}));
     installedMap=result.manifest;
@@ -864,7 +901,7 @@ async function refreshInstalled(){
 }
 
 async function removeInstalled(ids:string[]){
-  if(changingInstalled||!ids.length)return;
+  if(switchingGame||changingInstalled||!ids.length)return;
   changingInstalled=true;
   const removing=new Set(ids);
   const rows=[...q('installed-list').querySelectorAll<HTMLElement>('.installed-row')]
@@ -876,7 +913,7 @@ async function removeInstalled(ids:string[]){
     .forEach(control=>{control.disabled=true;});
   rows.forEach(row=>row.classList.add('is-removing'));
   try{
-    await api<number>('delete_skins',{ids});
+    await api<number>('delete_skins',{ids,target:game.target});
     const detail=q<HTMLDialogElement>('details');
     if(detail.open)detail.close();
     if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
@@ -919,22 +956,117 @@ async function deletePost(p:Post){
     if(dialog.open&&dialog.dataset.post===p.post_url)details(p);
   }
 }
-async function chooseGame(auto=false){
+function syncCopyControls(){
+  const both=Boolean(game.available?.live&&game.available?.dev);
+  mirrorSwitch.checked=Boolean(game.mirrorEnabled);
+  mirrorSwitch.disabled=switchingGame||(!both&&!mirrorSwitch.checked);
+  for(const field of ['copy-live-dev','copy-dev-live'])q<HTMLButtonElement>(field).disabled=switchingGame||!both;
+  q<HTMLButtonElement>('check-builds').disabled=switchingGame;
+  text('dev-status',!game.available?'Checking for a Dev installation.':
+    !game.available.dev?'Dev Server not detected. Select Dev Server under Install skins to, then choose its game folder.':
+    !game.available.live?'Dev Server detected. Choose the Live game folder to use both builds.':
+    'Dev Server and Live game detected.');
+}
+function lockGameControls(locked:boolean){
+  switchingGame=locked;
+  for(const field of ['install-target','installed-target-picker','folder-pick','folder-detect']){
+    q<HTMLInputElement|HTMLButtonElement>(field).disabled=locked;
+  }
+  syncCopyControls();
+  paintInstalledSelection();
+}
+function copySummary(report:CopyReport){
+  return tr('Copied')+': '+report.copied+' · '+tr('Skipped')+': '+report.skipped+' · '+tr('Failed')+': '+report.failed;
+}
+function mirrorSummary(report:InstallResult['mirror']){
+  return report?' · '+tr(targetName(report.target))+' ('+copySummary(report)+')':'';
+}
+function reportMirror(report:InstallResult['mirror']){
+  if(!report?.errors?.length)return;
+  log(report.errors.join('; '));
+  toast('Other build: some skins were not copied',report.errors[0],true,7500);
+}
+async function setMirror(enabled:boolean){
+  if(switchingGame){syncCopyControls();return;}
+  lockGameControls(true);
+  try{applySettings(await api<Settings>('set_mirror',{enabled}));}
+  catch(e){error('Could not save mirroring setting',e);}
+  finally{lockGameControls(false);}
+}
+async function checkBuilds(){
+  if(switchingGame||changingInstalled)return;
+  lockGameControls(true);
+  try{applySettings(await api<Settings>('settings'));}
+  catch(e){error('Could not check game folders',e);}
+  finally{lockGameControls(false);}
+}
+async function copySelectedInstalled(){
+  if(switchingGame||changingInstalled||!game.available?.live||!game.available.dev)return;
+  const source=game.target;
+  const selected=installed.filter(item=>removable(item)&&installedSelection.has(item.id));
+  if(!selected.some(item=>item.kind==='folder'))return;
+  const ids=selected.map(item=>item.id);
+  lockGameControls(true);
+  text('installed-copy-result',source==='live'?'Copying from Live to Dev.':'Copying from Dev to Live.');
   try{
-    const path=auto?'':await open({directory:true,multiple:false,title:tr('Choose the War Thunder installation')});
+    const report=await api<CopyReport>('copy_selected_skins',{source,ids});
+    const note=copySummary(report)+(report.skipped_loose?' · '+tr('Loose configurations skipped')+': '+report.skipped_loose:'');
+    text('installed-copy-result',note);
+    log(note);
+    if(report.errors?.length){
+      log(report.errors.join('; '));
+      toast('Some skins could not be copied',report.errors[0],true,7500);
+    }
+  }catch(e){text('installed-copy-result',escapeError(e));error('Could not copy skins',e);}
+  finally{lockGameControls(false);}
+}
+async function copyInstalled(source:InstallTarget){
+  if(switchingGame||changingInstalled||!game.available?.live||!game.available.dev)return;
+  lockGameControls(true);
+  text('skin-copy-result',source==='live'?'Copying from Live to Dev…':'Copying from Dev to Live…');
+  try{
+    const report=await api<CopyReport>('copy_skins',{source});
+    const note=copySummary(report)+(report.skipped_loose?' · '+tr('Loose configurations skipped')+': '+report.skipped_loose:'');
+    text('skin-copy-result',note);
+    log(note);
+    if(report.errors?.length){
+      log(report.errors.join('; '));
+      toast('Some skins could not be copied',report.errors[0],true,7500);
+    }
+    await refreshInstalled();
+  }catch(e){text('skin-copy-result',escapeError(e));error('Could not copy skins',e);}
+  finally{lockGameControls(false);}
+}
+async function chooseGame(auto=false){
+  if(switchingGame||changingInstalled)return;
+  lockGameControls(true);
+  try{
+    const path=auto?'':await open({directory:true,multiple:false,title:tr('Choose the War Thunder installation')+' · '+tr(targetName(game.target))});
     if(path===null)return;
-    applySettings(await api<Settings>('set_game',{path}));
+    applySettings(await api<Settings>('set_game',{path,target:game.target}));
     await refreshInstalled();log('War Thunder installation found');
   }catch(e){error('Could not set game folder',e);}
+  finally{lockGameControls(false);}
+}
+async function setInstallTarget(target:InstallTarget){
+  if(switchingGame||changingInstalled||target===game.target){installTargetPicker.value=installedTargetPicker.value=game.target;return;}
+  lockGameControls(true);
+  try{
+    applySettings(await api<Settings>('set_target',{target}));
+    await refreshInstalled();
+  }catch(e){installTargetPicker.value=installedTargetPicker.value=game.target;error('Could not change installation target',e);}
+  finally{lockGameControls(false);}
 }
 async function showFolder(){
-  try{await invoke('show_userskins',{id:id()});}catch(e){error('Could not open UserSkins',e);}
+  if(switchingGame)return;
+  try{await invoke('show_userskins',{id:id(),target:game.target});}catch(e){error('Could not open UserSkins',e);}
 }
 async function importPaths(paths:string[]){
-  if(!paths.length)return;
-  const t=toast('Importing skin','Checking folder…',false,0); t.append(el('progress'));
+  if(switchingGame||!paths.length)return;
+  const target=game.target;
+  const t=toast('Importing skin',tr(targetName(target)),false,0); t.append(el('progress'));
   try{
-    const names=await api<string[]>('import',{paths,folders_only:true});t.remove();toast('Skin installed',names.join(', '));
+    const result=await api<InstallResult>('import',{paths,folders_only:true,target,details:true}); const names=result.names;t.remove();toast('Skin installed',tr(targetName(target))+' · '+names.join(', ')+mirrorSummary(result.mirror));reportMirror(result.mirror);
     log('Imported '+names.length+' skin'+(names.length===1?'':'s'));await refreshInstalled();
   }catch(e){t.remove();error('Import failed',e);}
 }
@@ -945,16 +1077,17 @@ async function chooseImport(){
   }catch(e){error('Could not choose folder',e);}
 }
 async function installOnline(p:Post){
-  if(downloading.has(p.post_url)||pendingDeletes.has(p.post_url)||!p.download_url)return;
+  if(switchingGame||downloading.has(p.post_url)||pendingDeletes.has(p.post_url)||!p.download_url)return;
   if(!game.game){error('Game folder required','Choose the War Thunder installation first.'); showPage('settings');return;}
   if(game.userskinsError){error('UserSkins unavailable',game.userskinsError);showPage('settings');return;}
+  const target=game.target;
   const requestId=id(); downloading.set(p.post_url,requestId);
   const detail=q<HTMLDialogElement>('details');
   if(detail.open&&detail.dataset.post===p.post_url){
     const button=detail.querySelector<HTMLButtonElement>('.download-action');
     if(button)button.disabled=true;
   }
-  updateTransfer(p.post_url,{stage:'Connecting to WT Live',received:0,total:0});
+  updateTransfer(p.post_url,{stage:'Connecting to WT Live',received:0,total:0,target});
   void playSound('start');
   const t=toast(p.title,'',false,0);
   t.classList.add('transfer-toast');t.setAttribute('aria-live','off');t.querySelector('small')?.remove();
@@ -967,8 +1100,8 @@ async function installOnline(p:Post){
   };
   if(view==='browse')drawFeed();else if(view==='favorites')renderFavorites();
   try{
-    const paths=await api<string[]>('download',{url:p.download_url,post:p.post_url,title:p.title,thumbnail:p.thumbnail_url,vehicle:p.vehicle_slug??''},requestId,onEvent);
-    t.remove();void playSound('done');toast('Installed',paths.join(', '));log('Installed '+p.title);await refreshInstalled();
+    const result=await api<InstallResult>('download',{url:p.download_url,post:p.post_url,title:p.title,fileName:p.file_name,thumbnail:p.thumbnail_url,vehicle:p.vehicle_slug??'',target,details:true},requestId,onEvent); const paths=result.names;
+    t.remove();void playSound('done');toast('Installed',tr(targetName(target))+' · '+paths.join(', ')+mirrorSummary(result.mirror));reportMirror(result.mirror);log('Installed '+p.title+' · '+tr(targetName(target)));await refreshInstalled();
   }catch(e){t.remove();if(/cancelled/i.test(escapeError(e)))toast('Download cancelled','No skin was installed.');else{void playSound('error');error('Download or install failed',e);}}
   finally{
     downloading.delete(p.post_url);updateTransfer(p.post_url);
@@ -1031,8 +1164,15 @@ q('installed-remove').onclick=async()=>{
   }
   await removeInstalled(ids);
 };
+installTargetPicker.onchange=()=>void setInstallTarget(installTargetPicker.value as InstallTarget);
+installedTargetPicker.onchange=()=>void setInstallTarget(installedTargetPicker.value as InstallTarget);
+q('installed-copy').onclick=()=>void copySelectedInstalled();
 q('folder-pick').onclick=()=>void chooseGame();
 q('folder-detect').onclick=()=>void chooseGame(true);
+mirrorSwitch.onchange=()=>void setMirror(mirrorSwitch.checked);
+q('check-builds').onclick=()=>void checkBuilds();
+q('copy-live-dev').onclick=()=>void copyInstalled('live');
+q('copy-dev-live').onclick=()=>void copyInstalled('dev');
 setupVehiclePicker();
 q('pin-vehicle').onclick=()=>{if(vehicle)toggleVehiclePin(vehicle);};
 drawVehicle();
@@ -1066,7 +1206,8 @@ if(desktop){
     q('drop').classList.toggle('drag',p.type==='enter'||p.type==='over');
     if(p.type==='drop')void importPaths(p.paths);
   }).catch(e=>error('Drag and drop unavailable',e));
-  void api<Settings>('settings').then(applySettings).then(refreshInstalled).catch(e=>error('Could not start backend',e));
+  lockGameControls(true);
+  void api<Settings>('settings').then(applySettings).then(refreshInstalled).catch(e=>error('Could not start backend',e)).finally(()=>lockGameControls(false));
   void poll();window.setInterval(()=>void poll(),4200);
 }else{
   text('rail-status','Design preview');

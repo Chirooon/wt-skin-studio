@@ -1,5 +1,6 @@
 from pathlib import Path
 import tempfile, unittest, zipfile
+from unittest.mock import patch
 import worker as w
 
 class BackendTests(unittest.TestCase):
@@ -8,12 +9,209 @@ class BackendTests(unittest.TestCase):
         self.base=Path(self.temp.name)
         w.STATE=self.base/"state"
         w.LEGACY=self.base/"legacy"
+        self.detect_game=w.detect_game
+        mock=patch.object(w,"detect_game",return_value=None)
+        mock.start()
+        self.addCleanup(mock.stop)
         self.game=self.base/"game";self.game.mkdir()
         (self.game/"config.blk").write_text("test data")
         w.run("set_game",{"path":str(self.game)},"test")
 
     def tearDown(self):
         self.temp.cleanup()
+
+    def add_dev(self):
+        dev=self.base/"WarThunderDev"
+        dev.mkdir()
+        (dev/"config.blk").write_text("test data")
+        return dev
+
+    def test_live_default_and_separate_persisted_paths(self):
+        dev=self.add_dev()
+        self.assertEqual(w.run("settings",{},"test")["target"],"live")
+        with patch.object(w,"detect_game",return_value=None):
+            selected=w.run("set_target",{"target":"dev"},"test")
+            self.assertEqual((selected["target"],selected["game"]),("dev",""))
+            with self.assertRaisesRegex(ValueError,"different game folders"):
+                w.run("set_game",{"path":str(self.game)},"test")
+            chosen=w.run("set_game",{"path":str(dev)},"test")
+            self.assertEqual(chosen["skins"],str(dev/"UserSkins"))
+            self.assertEqual(w.run("settings",{},"test")["target"],"dev")
+            self.assertEqual(w.run("folder",{},"test"),str(dev/"UserSkins"))
+            file=w.run("import",{"paths":[str(self.archive())]},"test")[0]
+            self.assertTrue((dev/"UserSkins"/file).is_dir())
+            self.assertEqual(len(w.run("installed",{},"test")["items"]),1)
+            live=w.run("set_target",{"target":"live"},"test")
+            self.assertEqual(live["game"],str(self.game))
+            self.assertEqual(w.run("installed",{},"test")["items"],[])
+            self.assertTrue((dev/"UserSkins"/file).is_dir())
+            with self.assertRaisesRegex(ValueError,"Dev installation"):
+                w.run("set_game",{"path":str(dev)},"test")
+
+    def test_steam_fallback_and_manual_target_mismatch(self):
+        library=self.base/"SteamLibrary"
+        steamapps=library/"steamapps"
+        game=steamapps/"common"/"War Thunder"
+        game.mkdir(parents=True)
+        (game/"config.blk").write_text("test data")
+        (steamapps/"appmanifest_236390.acf").write_text("test data")
+        with patch.object(w,"fixed_windows_drives",return_value=[self.base]), patch.object(w.old.WarThunderPathDetector,"find_steam_libraries",return_value=[]):
+            self.assertEqual(self.detect_game("live"),game)
+        w.run("set_target",{"target":"dev"},"test")
+        with self.assertRaisesRegex(ValueError,"Steam Live installation"):
+            w.run("set_game",{"path":str(game)},"test")
+
+    def test_previous_dev_path_is_not_used_for_live_on_upgrade(self):
+        dev=self.add_dev()
+        w.save("settings.json",{"wt_dir":str(dev)})
+        w.save("manifest.json",{"test":["Legacy skin"]})
+        with patch.object(w,"detect_game",return_value=self.game):
+            result=w.run("settings",{},"test")
+            self.assertEqual((result["target"],result["game"]),("live",str(self.game)))
+            self.assertEqual(w.manifest("live"),{})
+            selected=w.run("set_target",{"target":"dev"},"test")
+            self.assertEqual(selected["game"],str(dev))
+            self.assertEqual(w.manifest("dev"),{"test":["Legacy skin"]})
+
+    def test_download_keeps_original_target_when_selection_changes(self):
+        dev=self.add_dev()
+        w.run("set_target",{"target":"dev"},"test")
+        w.run("set_game",{"path":str(dev)},"test")
+        fixture=self.archive().read_bytes()
+        def response_body(_):
+            w.run("set_target",{"target":"live"},"test")
+            yield fixture
+        with patch.object(w.requests,"Session") as make_session, patch.object(w,"send") as send:
+            response=make_session.return_value.__enter__.return_value.get.return_value.__enter__.return_value
+            response.is_redirect=False
+            response.headers={"content-length":str(len(fixture))}
+            response.iter_content.side_effect=response_body
+            post="https://live.warthunder.com/post/123/en/"
+            args={"target":"dev","url":"https://live.warthunder.com/skin.zip","post":post,"title":"Test"}
+            installed=w.run("download",args,"test")
+            stages=[e.args[0]["event"] for e in send.call_args_list]
+            self.assertEqual([e["stage"] for e in stages],["Downloading","Installing"])
+            self.assertTrue(all(e["target"]=="dev" for e in stages))
+            self.assertEqual(w.run("settings",{},"test")["target"],"live")
+            self.assertFalse((self.game/"UserSkins"/installed[0]).exists())
+            self.assertTrue((dev/"UserSkins"/installed[0]).is_dir())
+            self.assertEqual(w.run("installed",{"target":"dev"},"test")["manifest"][post],installed)
+            self.assertEqual(w.run("installed",{},"test")["manifest"],{})
+
+    def test_bulk_copy_from_both_directions_preserves_existing_and_status(self):
+        def skin(root,name,payload):
+            p=root/name
+            p.mkdir()
+            (p/"skin.blk").write_text(payload)
+            return p
+        live=self.game/"UserSkins"
+        settings=w.run("settings",{},"test")
+        self.assertEqual(settings["available"],{"live":True,"dev":False})
+        self.assertIs(settings["mirrorEnabled"],False)
+        with self.assertRaisesRegex(ValueError,"Dev"):
+            w.run("copy_skins",{"source":"live"},"test")
+        dev_game=self.add_dev()
+        w.run("set_game",{"target":"dev","path":str(dev_game)},"test")
+        dev=dev_game/"UserSkins"
+        dev.mkdir()
+        skin(live,"Blue", "live source")
+        skin(live,"Conflict", "live keep")
+        skin(dev,"Conflict", "dev keep")
+        skin(dev,"Red", "dev source")
+        result=w.run("copy_skins",{"source":"live"},"test")
+        self.assertEqual((result["copied"],result["skipped"],result["failed"]),(1,1,0))
+        self.assertEqual((dev/"Blue"/"skin.blk").read_text(),"live source")
+        self.assertEqual((dev/"Conflict"/"skin.blk").read_text(),"dev keep")
+        result=w.run("copy_skins",{"source":"dev"},"test")
+        self.assertEqual((result["copied"],result["skipped"],result["failed"]),(1,2,0))
+        self.assertEqual((live/"Red"/"skin.blk").read_text(),"dev source")
+        self.assertEqual((live/"Conflict"/"skin.blk").read_text(),"live keep")
+        self.assertIs(w.run("settings",{},"test")["mirrorEnabled"],False)
+
+    def test_copy_only_selected_preserves_duplicates_and_sources(self):
+        def skin(root,name,payload):
+            p=root/name
+            p.mkdir()
+            (p/"skin.blk").write_text(payload)
+            return p
+        live=self.game/"UserSkins"
+        dev_game=self.add_dev()
+        w.run("set_game",{"target":"dev","path":str(dev_game)},"test")
+        dev=dev_game/"UserSkins"
+        dev.mkdir()
+        skin(live,"One","live one")
+        skin(live,"Unselected","live unselected")
+        skin(live,"Conflict","live conflict")
+        skin(dev,"Conflict","dev conflict")
+        skin(dev,"Only Dev","dev source")
+        skin(dev,"Unselected Dev","dev unselected")
+        (live/"Loosely installed.blk").write_text("loose config")
+        post="https://live.warthunder.com/post/321/en/"
+        w.save("manifest-live.json",{post:{"folders":["One","Unselected"],"title":"Great skin"}})
+        outcome=w.run("copy_selected_skins",{"source":"live","ids":["One","Conflict","One","Loosely installed.blk"]},"test")
+        self.assertEqual((outcome["copied"],outcome["skipped"],outcome["failed"],outcome["skipped_loose"]),(1,2,0,1))
+        self.assertEqual(outcome["names"],["One"])
+        self.assertEqual((dev/"Conflict"/"skin.blk").read_text(),"dev conflict")
+        self.assertEqual((dev/"One"/"skin.blk").read_text(),"live one")
+        self.assertFalse((dev/"Unselected").exists())
+        self.assertEqual(w.manifest("dev")[post]["folders"],["One"])
+        self.assertNotIn("Unselected",w.manifest("dev")[post]["folders"])
+        reverse=w.run("copy_selected_skins",{"source":"dev","ids":["Only Dev","Conflict","Deleted"]},"test")
+        self.assertEqual((reverse["copied"],reverse["skipped"],reverse["failed"]),(1,1,1))
+        self.assertTrue((dev/"Only Dev").is_dir())
+        self.assertTrue((live/"Only Dev").is_dir())
+        self.assertFalse((live/"Unselected Dev").exists())
+        self.assertEqual((live/"Conflict"/"skin.blk").read_text(),"live conflict")
+
+    def test_invalid_selected_ids_are_rejected_before_copying(self):
+        dev_game=self.add_dev()
+        w.run("set_game",{"target":"dev","path":str(dev_game)},"test")
+        for bad in ([],[".."],["../config.blk"],["E:/test"],["skin\\nest"],[None]):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError,"Select installed camouflage folders"):
+                w.run("copy_selected_skins",{"source":"live","ids":bad},"test")
+        self.assertFalse((dev_game/"UserSkins").exists())
+
+    def test_auto_install_default_off_and_persisted_bidirectional(self):
+        dev_game=self.add_dev()
+        w.run("set_game",{"target":"dev","path":str(dev_game)},"test")
+        archive=self.archive()
+        install=lambda target:w.run("import",{"paths":[str(archive)],"target":target,"details":True},"test")
+        live=self.game/"UserSkins"
+        dev=dev_game/"UserSkins"
+        off=install("live")
+        self.assertNotIn("mirror",off)
+        self.assertFalse((dev/off["names"][0]).exists())
+        self.assertIs(w.run("set_mirror",{"enabled":True},"test")["mirrorEnabled"],True)
+        self.assertIs(w.run("set_target",{"target":"dev"},"test")["mirrorEnabled"],True)
+        conflict=install("dev")
+        self.assertEqual(conflict["mirror"]["skipped"],1)
+        self.assertEqual(conflict["mirror"]["target"],"live")
+        mirrored=install("dev")
+        self.assertEqual(mirrored["mirror"]["copied"],1)
+        self.assertTrue((live/mirrored["names"][0]/"Snowhog"/"skin.blk").exists())
+        self.assertTrue((dev/mirrored["names"][0]/"Snowhog"/"skin.blk").exists())
+
+    def test_missing_other_install_does_not_fail_primary_import(self):
+        w.run("set_mirror",{"enabled":True},"test")
+        result=w.run("import",{"paths":[str(self.archive())],"details":True},"test")
+        self.assertEqual(result["mirror"]["failed"],1)
+        self.assertTrue((self.game/"UserSkins"/result["names"][0]/"Snowhog"/"skin.blk").exists())
+
+    def test_download_uses_titles_instead_of_vehicle_folder_name(self):
+        fixture=self.archive().read_bytes()
+        dest=self.game/"UserSkins"
+        with patch.object(w.requests,"Session") as make_session,patch.object(w,"send"):
+            response=make_session.return_value.__enter__.return_value.get.return_value.__enter__.return_value
+            response.is_redirect=False
+            response.headers={"content-length":str(len(fixture))}
+            response.iter_content.side_effect=lambda _:[fixture]
+            request={"url":"https://live.warthunder.com/skin.zip","target":"live","details":True}
+            blue=w.run("download",{**request,"title":"Blue / Falcons","post":"https://live.warthunder.com/post/1/en/"},"test")
+            red=w.run("download",{**request,"title":"Red Falcons","post":"https://live.warthunder.com/post/2/en/"},"test")
+            self.assertEqual(blue["names"],["Blue Falcons"])
+            self.assertEqual(red["names"],["Red Falcons"])
+            self.assertTrue((dest/"Blue Falcons"/"Snowhog"/"skin.blk").is_file())
+            self.assertEqual((dest/"Red Falcons"/"Snowhog"/"skin.dds").read_bytes(),b"DDS test fixture")
 
     def test_creates_userskins_on_start_and_reuses_it(self):
         skins=self.game/"UserSkins"
