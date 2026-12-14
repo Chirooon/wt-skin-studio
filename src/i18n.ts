@@ -17,7 +17,62 @@ export function changeLanguage(value: AppLanguage) {
 }
 
 const translations = new Map(
-  `Browse|Обзор
+  `Edit cockpit|Редактировать кабину
+Choose cockpit to edit|Выберите кабину для редактирования
+This download contains more than one aircraft or skin.|В загрузке несколько самолётов или камуфляжей.
+Opening cockpit…|Открытие кабины…
+Downloading for cockpit editor…|Загрузка для редактора кабины…
+Open this skin in the Live cockpit editor|Открыть этот камуфляж в редакторе кабины основной игры
+Cockpit origin|Источник камуфляжа кабины
+All origins|Все источники
+Self-made|Свои
+Downloaded via Studio|Скачано через Studio
+Other local skins|Другие локальные камуфляжи
+Stock templates|Стандартные шаблоны
+Stock template|Стандартный шаблон
+Other local|Другие локальные
+No cockpit skins match these filters.|Нет камуфляжей кабины, подходящих под эти фильтры.
+Studio sounds|Звуки Studio
+Play sounds for downloads, installs, cockpit exports and merges.|Звуки для загрузок, установки, экспорта и объединения камуфляжей.
+Success|Успешно
+Selected:|Выбрано:
+Search cockpit skins|Поиск камуфляжей кабины
+Search aircraft or skin|Поиск самолёта или камуфляжа
+Search exterior skins|Поиск внешних камуфляжей
+Has a matching exterior|Есть подходящий внешний камуфляж
+Same aircraft only|Только для того же самолёта
+Pick a cockpit to see its matching exteriors.|Выберите кабину, чтобы увидеть подходящие внешние камуфляжи.
+No skins match your search.|Ничего не найдено.
+Select a skin to preview it.|Выберите камуфляж для предпросмотра.
+Skin preview|Вид камуфляжа
+Cockpit preview|Вид кабины
+Aircraft image|Фото самолёта
+matching exterior|подходящий внешний камуфляж
+matching exteriors|подходящих внешних камуфляжей
+Merge|Объединить
+Merge skins|Объединение камуфляжей
+Combine a cockpit and exterior for the same aircraft.|Объедините камуфляж кабины и внешний камуфляж для одного самолёта.
+Cockpit skin|Камуфляж кабины
+Exterior skin|Внешний камуфляж
+Use a cockpit export from Studio.|Выберите камуфляж кабины, экспортированный из Studio.
+Only skins for the same aircraft are listed.|Показаны только камуфляжи для того же самолёта.
+Saves a new skin in War Thunder Live. The originals stay unchanged.|Новый камуфляж появится в папке UserSkins основной игры. Оригиналы не изменятся.
+Open Live UserSkins|Открыть UserSkins основной игры
+Create skin|Создать объединённый камуфляж
+Combining skins…|Объединение камуфляжей…
+No exterior skins found for this aircraft.|У этого самолёта нет установленных внешних камуфляжей.
+Select a cockpit first|Сначала выберите кабину
+Select an exterior skin|Выберите внешний камуфляж
+No matching exterior|Нет подходящего внешнего камуфляжа
+Reading Live UserSkins…|Чтение папки UserSkins…
+Select a cockpit skin|Выберите камуфляж кабины
+No cockpit skins found|Камуфляжи кабины не найдены
+Export a cockpit skin from the 3D editor, then rescan.|Экспортируйте камуфляж кабины из 3D-редактора и повторите поиск.
+Install an exterior skin for one of these aircraft, then rescan.|Установите внешний камуфляж для одного из этих самолётов и повторите поиск.
+Could not load skins|Не удалось загрузить список камуфляжей
+Copying textures and combining skin rules…|Копирование текстур и объединение настроек…
+Created in Live UserSkins:|Создано в папке UserSkins:
+Browse|Обзор
 Installed|Установлено
 Favorites|Избранное
 Settings|Настройки
@@ -40,6 +95,16 @@ Most downloaded|По загрузкам
 Newest|Сначала новые
 Most liked|По отметкам «Нравится»
 Most discussed|По комментариям
+Experimental|Экспериментально
+Style filters use titles and captions, so they may miss some skins.|Фильтры используют названия и описания. Некоторые камуфляжи могут быть пропущены или распознаны неверно.
+Camouflage style|Стиль камуфляжа
+All styles|Все стили
+Hide anime|Скрыть аниме
+Historical first|Исторические сначала
+Historical only|Только исторические
+Anime only|Только аниме
+Based on titles, tags and descriptions. Unclear skins stay unclassified.|По названию, тегам и описанию. Неясные камуфляжи остаются без категории.
+No matches in the skins checked so far. Load more or change the filters.|Пока нет совпадений. Загрузите ещё или измените фильтры.
 PBR only|Только PBR
 Load more|Показать ещё
 Loading…|Загрузка…
@@ -47,7 +112,14 @@ Hangar|Ангар
 Vehicle filter|Фильтр техники
 Connecting…|Подключение…
 Game connected|Игра подключена
-Game offline|Игра не подключена
+Connected · no vehicle ID|Игра подключена, ID техники нет
+War Thunder is sending flight data but no vehicle ID. Pick your vehicle manually for now.|War Thunder передаёт данные полёта, но не ID техники. Пока выберите технику вручную.
+Game not connected|Игра не подключена
+Cockpit template|Шаблон кабины
+Export the stock cockpit colour DDS to UserSkins|Экспорт исходной текстуры кабины DDS в UserSkins
+Exporting cockpit…|Экспорт кабины…
+Cockpit template created|Шаблон кабины создан
+Could not export cockpit|Не удалось экспортировать кабину
 Choose vehicle|Выбрать технику
 Use hangar|Машина из ангара
 All vehicles|Вся техника

@@ -1,10 +1,10 @@
-# WT Skin Studio 4.0.10
+## Highlight: 3D cockpit editor
 
-If you switch between Live and the Dev Server, you can now keep your skins in both without downloading them twice.
+Pick an aircraft, open its cockpit, and place a photo right on a panel. You can edit an installed skin directly or combine the cockpit with a matching exterior in Merge. Some aircraft still don't have an editable cockpit.
 
-- Choose **Live game** or **Dev Server** as your install target. Live is still the default, and the download shows where the files are going.
-- In **Installed**, select the camouflages you want and hit **Copy selected to Dev** or **Copy selected to Live**. You can also copy all skin folders from Settings. Nothing gets moved or overwritten.
-- Want new downloads and imports in both builds? Turn on **Also install in the other build** in Settings. It’s off by default, and Settings tells you if Dev wasn’t found.
-- New WT Live downloads use the skin’s title as the folder name. Windows-incompatible characters are cleaned up without renaming the textures inside.
+- Browse has a new layout. Pick a skin to preview it on the right without leaving the list.
+- Filter for historical or anime skins. Matching posts keep loading as you scroll.
+- Installed shows the most recently changed skins first.
+- You can replay the tutorial in Settings and find release notes in the sidebar.
 
-For Windows 10 and 11 (x64), download **WT-Skin-Studio-4.0.10-windows-x64-setup.exe** below. The installer is unsigned; the SHA-256 checksums are included.
+Download the Windows x64 installer below. It is unsigned.

@@ -350,20 +350,30 @@ def hangar_slug(markup):
     return vehicle_slug(match.group(1)) if match else None
 
 def hangar():
+    """Use only the game's public local endpoints and never guess a model."""
     online=False
+    flight_data=False
     with requests.Session() as s:
         s.trust_env=False
-        for path in ("indicators",""):
+        for path,source in (("indicators","indicators"),("state","state"),("","web")):
             try:
-                r=s.get("http://127.0.0.1:8111/"+path,timeout=1.5,allow_redirects=False)
+                r=s.get("http://127.0.0.1:8111/"+path,timeout=(0.45,0.65),allow_redirects=False)
                 online=True
-                if r.ok:
-                    slug=indicator_vehicle(r.json()) if path else hangar_slug(r.text)
-                    if slug:
-                        return {"online":True,"slug":slug,"source":"indicators" if path else "web"}
+                if not 200 <= r.status_code < 300:
+                    continue
+                if path:
+                    data=r.json()
+                    slug=indicator_vehicle(data)
+                    if source=="state" and isinstance(data,dict):
+                        flight_data=data.get("valid") is True
+                else:
+                    slug=hangar_slug(r.text)
+                if slug:
+                    return {"online":True,"slug":slug,"source":source,"status":"detected"}
             except (requests.RequestException,ValueError):
                 continue
-    return {"online":online,"slug":None,"source":None}
+    status="no_vehicle_id" if flight_data else "waiting" if online else "offline"
+    return {"online":online,"slug":None,"source":None,"status":status}
 
 def get_catalog(force=False):
     with CATALOG:
@@ -610,7 +620,67 @@ def installed_catalog():
             entries=local.all_vehicles()
     return {entry.slug.lower():entry for entry in entries}
 
-def installed_vehicle(path, vehicles):
+_SKIN_CHANGE_SUFFIXES={".blk",".dds",".tga",".png",".jpg",".jpeg",".bmp",".ktx",".ktx2",".webp"}
+
+
+def installed_entry_stat(path):
+    try:
+        info=path.lstat()
+    except OSError:
+        return None
+    if stat.S_ISLNK(info.st_mode) or getattr(info,"st_file_attributes",0) & getattr(stat,"FILE_ATTRIBUTE_REPARSE_POINT",0x400):
+        return None
+    return info
+
+
+def installed_file_times(info):
+    birth=getattr(info,"st_birthtime_ns",None)
+    if birth is None and os.name=="nt":
+        birth=info.st_ctime_ns
+    return max(info.st_mtime_ns,birth or 0)
+
+
+def installed_skin_info(path):
+    info=installed_entry_stat(path)
+    if info is None:
+        return None
+    if stat.S_ISREG(info.st_mode):
+        if path.suffix.casefold()==".blk":
+            return "loose configuration",info.st_size,installed_file_times(info),[path]
+        return None
+    if not stat.S_ISDIR(info.st_mode):
+        return None
+    birth=getattr(info,"st_birthtime_ns",None)
+    newest=birth if birth is not None else (info.st_ctime_ns if os.name=="nt" else 0)
+    size=0
+    configs=[]
+    pending=[path]
+    while pending:
+        folder=pending.pop()
+        current=installed_entry_stat(folder)
+        if current is None or not stat.S_ISDIR(current.st_mode):
+            continue
+        try:
+            children=list(folder.iterdir())
+        except OSError:
+            continue
+        for child in children:
+            entry=installed_entry_stat(child)
+            if entry is None:
+                continue
+            if stat.S_ISDIR(entry.st_mode):
+                pending.append(child)
+            elif stat.S_ISREG(entry.st_mode):
+                size+=entry.st_size
+                ext=child.suffix.casefold()
+                if ext in _SKIN_CHANGE_SUFFIXES:
+                    newest=max(newest,installed_file_times(entry))
+                if ext==".blk":
+                    configs.append(child)
+    return ("folder",size,newest,sorted(configs,key=lambda p:(str(p).casefold(),str(p)))) if configs else None
+
+
+def installed_vehicle(path, vehicles, configs):
     def identify(asset):
         name=asset.casefold().strip().split("/")[-1].rstrip("*")
         name=Path(name).stem
@@ -620,11 +690,10 @@ def installed_vehicle(path, vehicles):
             name=name.rpartition("_")[0]
         return None
 
-    configs=path.rglob("*.blk") if path.is_dir() else (path,)
     matches={}
     for index, config in enumerate(configs):
         if index>=24: break
-        if is_link(config) or (path.is_dir() and not config.resolve().is_relative_to(path.resolve())):continue
+        if installed_entry_stat(config) is None or (path.is_dir() and not config.resolve().is_relative_to(path.resolve())):continue
         assets=[]
         try:
             with config.open("rb") as f:
@@ -654,16 +723,16 @@ def installed(target):
             for name in kept:by_name[name]=(post,info)
     vehicles=installed_catalog()
     items=[]
-    for p in sorted(dest.iterdir(),key=lambda x:x.name.casefold()):
-        if is_link(p) or p.name.startswith("."):continue
-        if p.is_dir() and any(p.rglob("*.blk")):
-            item={"id":p.name,"title":p.name,"kind":"folder","size":old.dir_total_size(p)}
-        elif p.is_file() and p.suffix.lower()==".blk":
-            item={"id":p.name,"title":p.stem,"kind":"loose configuration","size":p.stat().st_size}
-        else:
+    for p in dest.iterdir():
+        if p.name.startswith("."):
             continue
+        summary=installed_skin_info(p)
+        if summary is None:
+            continue
+        kind,size,changed,configs=summary
+        item={"id":p.name,"title":p.name if kind=="folder" else p.stem,"kind":kind,"size":size,"changedAt":changed//1_000_000}
         post,info=by_name.get(p.name,("",{}))
-        matches=installed_vehicle(p,vehicles)
+        matches=installed_vehicle(p,vehicles,configs)
         preferred=vehicles.get(info.get("vehicle",""))
         if preferred:
             matches=[preferred,*(v for v in matches if v.slug!=preferred.slug)]
@@ -671,8 +740,9 @@ def installed(target):
         if post:item["post"]=post
         if info.get("title"):item["title"]=info["title"]
         if trusted(info.get("thumbnail")):item["thumbnail"]=info["thumbnail"]
-        items.append(item)
-    return {"items":items,"manifest":index}
+        items.append((changed,item))
+    items.sort(key=lambda entry:(-entry[0],entry[1]["title"].casefold(),entry[1]["id"].casefold(),entry[1]["id"]))
+    return {"items":[item for _,item in items],"manifest":index}
 
 class PostPreview(HTMLParser):
     def __init__(self):

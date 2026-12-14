@@ -1,7 +1,8 @@
-# Download sound credits
+# Studio sounds
 
-The bundled mono clips were shortened where needed, leveled for quiet playback, and given a short fade. All three are CC0 1.0.
+The local development build uses three MP3 clips supplied by the user for this build: click, success and failed. They are not cleared for public redistribution.
 
-- Start — [Button](https://freesound.org/people/willswats/sounds/879509/) by willswats.
-- Complete — [Bell 03 OS](https://freesound.org/people/Sadiquecat/sounds/791477/) by Sadiquecat.
-- Failed — [Button 3.mp3](https://freesound.org/people/7778/sounds/202309/) by 7778.
+Fallback WAV clips retained in source:
+- Start - [Button](https://freesound.org/people/willswats/sounds/879509/) by willswats (CC0 1.0).
+- Failed - [Button 3.mp3](https://freesound.org/people/7778/sounds/202309/) by 7778 (CC0 1.0).
+- Success - original two-note Studio cue, synthesized for this project.

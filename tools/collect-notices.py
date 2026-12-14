@@ -26,7 +26,7 @@ with zipfile.ZipFile(temp,'w',compression=zipfile.ZIP_DEFLATED) as z:
   paths=[(d.locate_file(f),f.name) for f in d.files or [] if '.dist-info' in str(f) and (f.name.upper().startswith(prefixes) or '/licenses/' in f.as_posix())]
   entry(z,'python-packages',name,d.version,d.metadata.get('License-Expression') or 'See package license',paths)
  entry(z,'runtime','CPython',sys.version.split()[0],'PSF and bundled components',notices(Path(sys.base_prefix)))
- for name in ('@tauri-apps/api','@tauri-apps/plugin-dialog'):
+ for name in ('@tauri-apps/api','@tauri-apps/plugin-dialog','three'):
   d=root/'node_modules'/name; data=json.loads((d/'package.json').read_text(encoding='utf-8'))
   entry(z,'javascript',name,data['version'],data.get('license','See package license'),notices(d))
  bases=(*list((root/'.toolchain/cargo/registry/src').glob('*')),*list((Path.home()/'.cargo/registry/src').glob('*')))
@@ -56,6 +56,7 @@ PyInstaller packaging exception: https://pyinstaller.org/en/stable/license.html
 NSIS: https://nsis.sourceforge.io/License
 Microsoft WebView2: https://developer.microsoft.com/microsoft-edge/webview2/
 Tauri: https://github.com/tauri-apps/tauri
+Segoe Fluent Icons: provided by Windows, not bundled.
 
 Vehicle imagery, flags, and class icons come from War Thunder services at
 runtime. WT Live content is not included in the installer. Rights remain with

@@ -39,6 +39,8 @@ if($env:CARGO_ENCODED_RUSTFLAGS){
 } else {
     $env:CARGO_ENCODED_RUSTFLAGS=$remap
 }
+# The release bundle must not include personal local sound assets.
+Remove-Item Env:WT_STUDIO_LOCAL_SOUNDS -ErrorAction SilentlyContinue
 & npm.cmd run tauri build
 if($LASTEXITCODE -ne 0){throw "Tauri build exit code: $LASTEXITCODE"}
 $installer=Get-Item -LiteralPath $expected -ErrorAction Stop

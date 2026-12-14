@@ -1,5 +1,5 @@
 from pathlib import Path
-import tempfile, unittest, zipfile
+import os, tempfile, time, unittest, zipfile
 from unittest.mock import patch
 import worker as w
 
@@ -287,7 +287,8 @@ class BackendTests(unittest.TestCase):
         thumbnail="https://cdn.gaijin.net/preview.png"
         w.save("manifest.json",{old_post:["Original"],new_post:{"folders":["Updated"],"title":"New Title","thumbnail":thumbnail,"vehicle":"f_16a_block_10"}})
         result=w.run("installed",{},"test")
-        original,updated=result["items"]
+        by_id={item["id"]:item for item in result["items"]}
+        original,updated=by_id["Original"],by_id["Updated"]
         self.assertEqual(result["manifest"][old_post],["Original"])
         self.assertEqual(original["post"],old_post)
         self.assertEqual(original["vehicles"][0]["name"],"B-29A-BN")
@@ -314,6 +315,48 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(len(w.run("import",{"paths":[str(folder)]},"test")),1)
         self.assertEqual(len(w.run("import",{"paths":[str(a),str(b)]},"test")),1)
         self.assertEqual(len(w.run("installed",{},"test")["items"]),2)
+
+    def test_installed_sorts_both_targets_by_most_recent_change(self):
+        dev=self.add_dev()
+        w.run("set_game",{"target":"dev","path":str(dev)},"test")
+        now=time.time_ns()
+        for game,target in ((self.game,"live"),(dev,"dev")):
+            with self.subTest(target=target):
+                skins=game/"UserSkins"
+                for name in ("Zulu Latest","Alpha First","Middle Older","Beta Tied"):
+                    p=skins/name
+                    (p/"textures").mkdir(parents=True)
+                    (p/"skin.BLK").write_text("config")
+                    (p/"textures"/"skin.DDS").touch()
+                files=[("Zulu Latest",40),("Alpha First",30),("Middle Older",10),("Beta Tied",30)]
+                for name,offset in files:
+                    stamp=now+offset*1_000_000_000
+                    os.utime(skins/name/"textures"/"skin.DDS",ns=(stamp,stamp))
+                stamp=now+60*1_000_000_000
+                unrelated=skins/"Middle Older"/"readme.txt"
+                unrelated.touch()
+                os.utime(unrelated,ns=(stamp,stamp))
+                items=w.run("installed",{"target":target},"test")["items"]
+                self.assertEqual([item["id"] for item in items],["Zulu Latest","Alpha First","Beta Tied","Middle Older"])
+                self.assertEqual(items[0]["changedAt"],(now+40_000_000_000)//1_000_000)
+                self.assertEqual(items[-1]["changedAt"],(now+10_000_000_000)//1_000_000)
+
+    def test_install_birth_time_is_not_lost_when_asset_has_archive_mtime(self):
+        with patch.object(w.os,"name","nt"):
+            snapshot=type("Info",(),{"st_birthtime_ns":20,"st_ctime_ns":1,"st_mtime_ns":4})()
+            self.assertEqual(w.installed_file_times(snapshot),20)
+
+    def test_installed_timestamp_skips_linked_subfolders(self):
+        outside=self.base/"out"
+        outside.mkdir()
+        (outside/"outside.blk").write_text("not a skin")
+        inside=self.game/"UserSkins"/"No Skin"
+        inside.mkdir()
+        try:
+            (inside/"link").symlink_to(outside,target_is_directory=True)
+        except OSError:
+            self.skipTest("directory symlinks are unavailable")
+        self.assertIsNone(w.installed_skin_info(inside))
 
     def test_feed_parser_and_hangar(self):
         feed=w.old.WTLiveClient()._parse_posts({"data":{"list":[{
@@ -345,6 +388,26 @@ class BackendTests(unittest.TestCase):
         ]:
             with self.subTest(payload=payload):
                 self.assertIsNone(w.indicator_vehicle(payload))
+
+    def test_hangar_distinguishes_flight_data_without_vehicle_id(self):
+        def response(data, status=200, markup=""):
+            r=w.requests.Response()
+            r.status_code=status
+            r._content=(markup or w.json.dumps(data)).encode()
+            return r
+        for replies,expected in [
+            ([response({"valid":False}),response({"valid":True,"TAS, km/h":0}),response({},markup="<html></html>")], (True,None,"no_vehicle_id")),
+            ([response({"valid":False}),response({"valid":False}),response({},markup="<html></html>")], (True,None,"waiting")),
+            ([response({"valid":False}),response({"valid":True,"type":"f_16a_block_10"})], (True,"f_16a_block_10","detected")),
+            ([response({"valid":True,"type":"f_16a_block_10"})], (True,"f_16a_block_10","detected")),
+            ([response({},403),response({"valid":False}),response({},markup='<li id="ind-type">type=b-29</li>')], (True,"b-29","detected")),
+        ]:
+            with patch.object(w.requests.Session,"get",side_effect=replies) as get:
+                data=w.hangar()
+                self.assertEqual((data["online"],data["slug"],data["status"]),expected)
+                self.assertFalse(any("map_" in call.args[0] for call in get.call_args_list))
+        with patch.object(w.requests.Session,"get",side_effect=w.requests.ConnectionError):
+            self.assertEqual(w.hangar()["status"],"offline")
 
     def test_safe_paths_and_official_host(self):
         self.assertEqual(w.safe_entry("Snowhog/skin.dds"),["Snowhog","skin.dds"])
