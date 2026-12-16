@@ -4,8 +4,19 @@ import {readFileSync} from 'node:fs';
 import {transform} from 'esbuild';
 const raw=readFileSync(new URL('./release-notes.ts',import.meta.url),'utf8');
 const {code}=await transform(raw,{loader:'ts',format:'esm'});
-const {normalizeReleaseNotes}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
+const {normalizeReleaseNotes,since4010,releaseDay,displayReleaseDay}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
 
+test('small local updates are bundled into one dated entry',()=>{
+  assert.deepEqual(since4010.map(n=>n.tag),['v4.1.8','v4.1.0']);
+  assert.ok(since4010.every(n=>n.lines.length>=1&&releaseDay(n.date)===n.date));
+});
+test('release dates keep the published calendar day and never show a clock',()=>{
+  const [note]=normalizeReleaseNotes([{tag_name:'v4.2.0',name:'A release',published_at:'2026-12-15T23:59:58Z'}]);
+  assert.equal(note.date,'2026-12-15');
+  assert.equal(releaseDay('2026-02-31'),undefined);
+  assert.equal(releaseDay(null),undefined);
+  assert.equal(displayReleaseDay('2026-12-15','en-US'),'Dec 15, 2026');
+});
 test('release notes accept only versioned public stable releases in numeric order',()=>{
   const results=normalizeReleaseNotes([
     {tag_name:'v4.0.9',name:'Older',body:'- Short note'},

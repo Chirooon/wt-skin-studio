@@ -254,7 +254,9 @@ fn pattern(s:&str)->Result<(String,bool)>{
    let w=s.ends_with('*');
    let base=if w{&s[..s.len()-1]}else{&s};
    if base.is_empty()||base.contains(['*','?','\\','/']) {return Err("Cannot safely combine this texture pattern.".into());}
-   Ok((base.into(),w))
+   let concrete=["_c","_a","_n","_d","_p","_m","_s","_c_dmg","_n_dmg","_a_dmg","_d_dmg"]
+       .iter().any(|suffix|base.ends_with(suffix));
+   Ok((base.into(),w&&!concrete))
 }
 fn overlaps(a:&(String,bool), b:&(String,bool))->bool{
    a.0==b.0 || (a.1&&b.0.starts_with(&a.0)) || (b.1&&a.0.starts_with(&b.0))
@@ -358,7 +360,7 @@ fn override_rule<'a>(s:&'a Skin,asset:&str)->Result<Option<&'a Rule>>{
             if !r.simple||matched.is_some(){return Err("Ambiguous cockpit texture override.".into());}
             matched=Some(r);
         }else if overlaps(&p,&(asset.into(),true)){
-            return Err("A non-exact texture pattern overlaps this cockpit asset.".into());
+            return Err("A broad wildcard still covers this cockpit texture. Narrow the wildcard before editing the skin.".into());
         }
     }
     Ok(matched)
@@ -503,4 +505,37 @@ pub fn save_edit(game:&Path,path:&Path,folder:&str,slug:&str,m:crate::cockpit::M
         }
     }
     Err("No free edited skin folder name.".into())
+}
+
+#[cfg(test)]
+mod pattern_tests {
+    use super::*;
+    fn test_skin(source:&str)->Skin {
+        Skin{
+            choice:Choice{id:"fixture".into(),name:"fixture".into(),aircraft:"f-5c".into(),origin:None},
+            dir:PathBuf::new(),blk:PathBuf::new(),text:source.into(),rules:parse_rules(source).unwrap(),
+            cockpit:false,exterior:true,
+        }
+    }
+
+    #[test] fn exact_exterior_colour_names_do_not_cover_other_cockpit_textures() {
+        for (outer,inner) in [
+            ("f_5a_c*","f_5a_cockpit_body_c"),
+            ("tornado_gr1_c*","tornado_gr1_cockpit_c"),
+            ("tornado_ids_de_assta1_c*","tornado_ids_de_assta1_cockpit_c"),
+        ] {
+            let rule=format!("replace_tex{{from:t=\"{outer}\" to:t=\"external.dds\"}}");
+            let skin=test_skin(&rule);
+            assert!(override_rule(&skin,inner).unwrap().is_none());
+            assert!(!overlaps(&pattern(outer).unwrap(),&pattern(&format!("{inner}*")).unwrap()));
+        }
+    }
+
+    #[test] fn exact_override_is_reused_and_real_broad_prefixes_remain_protected() {
+        let skin=test_skin(r#"replace_tex{from:t="f_5a_c*" to:t="external.dds"} replace_tex{from:t="f_5a_cockpit_body_c*" to:t="existing.dds"}"#);
+        let exact=override_rule(&skin,"f_5a_cockpit_body_c").unwrap().unwrap();
+        assert_eq!(exact.to,"existing.dds");
+        let broad=test_skin(r#"replace_tex{from:t="f_5a_cockpit_*" to:t="shared.dds"}"#);
+        assert!(override_rule(&broad,"f_5a_cockpit_body_c").is_err());
+    }
 }

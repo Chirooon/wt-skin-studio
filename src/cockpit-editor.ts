@@ -6,8 +6,9 @@ import {Channel,invoke} from '@tauri-apps/api/core';
 import './cockpit-editor.css';
 import {bakePatch,photoAtlasSize} from './cockpit-bake';
 import {playSound} from './sound';
-import {captureCockpitPreview,storeCockpitPreview} from './cockpit-thumbnails';
+import {captureCockpitPreview,storeCockpitLargePreview,storeCockpitPreview,storeUploadedCockpitPreview} from './cockpit-thumbnails';
 import {createPhotoPreview} from './cockpit-photo-preview';
+import {photoFrames,type PhotoFrame} from './cockpit-effects';
 import {openSkinFolder,openSkinFolderIfEnabled} from './skin-folder-preference';
 
 type Surface = T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>;
@@ -23,7 +24,9 @@ const ranges = [
   {id:'vignette', label:'Vignette', min:0, max:100, value:0, step:1},
   {id:'feather', label:'Soft edges', min:0, max:25, value:0, step:1},
   {id:'exposure', label:'Exposure', min:-2, max:2, value:0, step:0.1},
-  {id:'saturation', label:'Saturation', min:0, max:175, value:110, step:1},
+  {id:'saturation', label:'Saturation', min:0, max:175, value:100, step:1},
+  {id:'scratches', label:'Scratches', min:0, max:100, value:0, step:1},
+  {id:'wear', label:'Wear', min:0, max:100, value:0, step:1},
 ] as const;
 type RangeId=typeof ranges[number]['id'];
 const rangeMarkup=(...ids:RangeId[])=>ids.map(id=>{
@@ -38,14 +41,15 @@ const adjustmentMarkup=`
   <fieldset class="ce-control-group">
     <legend>Image</legend>
     ${rangeMarkup('exposure','saturation')}
+    <label class="ce-frame-select"><span>Frame</span><select data-ce="frame" aria-label="Photo frame" disabled>${photoFrames.map(f=>'<option value="'+f.id+'">'+f.label+'</option>').join('')}</select></label>
   </fieldset>
   <details class="ce-advanced">
     <summary>Advanced</summary>
-    <div class="ce-advanced-sliders">${rangeMarkup('opacity','vignette','feather')}</div>
+    <div class="ce-advanced-sliders">${rangeMarkup('opacity','vignette','feather','scratches','wear')}</div>
   </details>`;
 const decalWidth=(value:number)=>0.003*Math.pow(1000,value/1000);
 const formatWidth=(w:number)=>w<0.01?(w*1000).toFixed(1)+' mm':w<1?(w*100).toFixed(1)+' cm':w.toFixed(2)+' m';
-const markup = '<header class="ce-head"><h2 id="ce-title"></h2><button type="button" data-ce="close" class="ghost close" aria-label="Close cockpit editor" title="Close"><svg class="icon" aria-hidden="true"><use href="#icon-close"></use></svg></button></header>'+
+const markup = '<header class="ce-head"><h2 id="ce-title"><span class="wt-name"></span> cockpit</h2><button type="button" data-ce="close" class="ghost close" aria-label="Close cockpit editor" title="Close"><svg class="icon" aria-hidden="true"><use href="#icon-close"></use></svg></button></header>'+
  '<div class="ce-layout"><div class="ce-stage" tabindex="0" aria-label="Interactive cockpit preview"><div class="ce-message" role="status"></div><div class="toast ce-save-card" hidden><div class="ce-save-copy" role="status"><b>Cockpit skin saved</b><small></small></div><button type="button" class="ghost ce-open-skin">Open skin folder</button></div><div class="ce-loading"><div class="ce-load-track" role="progressbar" aria-label="Cockpit loading progress" aria-valuemin="0" aria-valuemax="4" aria-valuenow="0"><i></i></div><span class="ce-load-phase" role="status"></span></div><div class="ce-view-tools" role="group" aria-label="View controls" hidden><button type="button" class="ghost" data-ce="reset" aria-label="Reset view" title="Reset view"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-refresh"></use></svg></button><button type="button" class="ghost" data-ce="turn" aria-label="Turn view" title="Turn view"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-arrowRight"></use></svg></button><button type="button" class="ghost" data-ce="snapshot" aria-label="Save preview PNG" title="Save preview PNG"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-image"></use></svg></button></div><div class="ce-hint" hidden></div></div>'+
  '<aside class="ce-tools"><h3>Photo</h3><input type="file" hidden accept="image/png,image/jpeg,image/webp,image/avif"><button type="button" class="ce-upload" data-ce="upload" aria-label="Choose a photo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m3 16 5-5 4 4 3-3 6 6"/><circle cx="16" cy="8" r="1"/></svg><span><strong>Choose photo</strong><small>PNG, JPG, WebP or AVIF</small></span></button>'+
  '<div class="ce-tools-row"><button type="button" class="ghost" data-ce="place" disabled>Place photo</button></div>'+
@@ -63,7 +67,7 @@ export async function showCockpitEditor(slug:string, title:string, baseSkin?:Coc
   dialog.className='cockpit-editor';
   dialog.setAttribute('aria-labelledby','ce-title');
   dialog.innerHTML=markup;
-  dialog.querySelector('h2')!.textContent=title+' cockpit';
+  dialog.querySelector('.wt-name')!.textContent=title;
   const get=<A extends HTMLElement=HTMLElement>(s:string)=>dialog.querySelector<A>(s)!;
   const stage=get('.ce-stage'), status=get('.ce-message'), hint=get('.ce-hint'), viewTools=get('.ce-view-tools');
   const saveCard=get('.ce-save-card'), openSaved=get<HTMLButtonElement>('.ce-open-skin');
@@ -87,9 +91,11 @@ export async function showCockpitEditor(slug:string, title:string, baseSkin?:Coc
   const input=get<HTMLInputElement>('input[type=file]');
   const sliders=Object.fromEntries(ranges.map(({id})=>[id,get<HTMLInputElement>('[data-ce='+id+']')])) as Record<RangeId,HTMLInputElement>;
   const upload=get<HTMLButtonElement>('[data-ce=upload]'), resetPhoto=get<HTMLButtonElement>('[data-ce=reset-photo]');
+  const frameStyle=get<HTMLSelectElement>('[data-ce=frame]');
   const size=()=>decalWidth(sliders.size.valueAsNumber), rotate=()=>sliders.rotate.valueAsNumber*Math.PI/180;
   const effects=()=>({opacity:sliders.opacity.valueAsNumber/100,vignette:sliders.vignette.valueAsNumber/100,
-    feather:sliders.feather.valueAsNumber/100,exposure:sliders.exposure.valueAsNumber,saturation:sliders.saturation.valueAsNumber/100});
+    feather:sliders.feather.valueAsNumber/100,exposure:sliders.exposure.valueAsNumber,saturation:sliders.saturation.valueAsNumber/100,frame:frameStyle.value as PhotoFrame,
+    scratches:sliders.scratches.valueAsNumber/100,wear:sliders.wear.valueAsNumber/100});
   function updateSliders(){
     for(const {id,min,max} of ranges){
       const el=sliders[id], val=el.valueAsNumber;
@@ -102,7 +108,7 @@ export async function showCockpitEditor(slug:string, title:string, baseSkin?:Coc
   updateSliders();
   function enableSliders(enabled:boolean){
     for(const {id} of ranges)sliders[id].disabled=!enabled;
-    resetPhoto.disabled=!enabled;
+    resetPhoto.disabled=!enabled;frameStyle.disabled=!enabled;
   }
   const place=get<HTMLButtonElement>('[data-ce=place]'), remove=get<HTMLButtonElement>('[data-ce=remove]');
   const save=get<HTMLButtonElement>('[data-ce=save]');
@@ -130,6 +136,7 @@ export async function showCockpitEditor(slug:string, title:string, baseSkin?:Coc
   let renderer:T.WebGLRenderer|undefined, controls:OrbitControls|undefined;
   let scene:T.Scene|undefined, root:T.Group|undefined, camera:T.PerspectiveCamera|undefined;
   let observer:ResizeObserver|undefined, frame=0, stopped=false;
+  let syncRendering=()=>{};
   let photo:T.Texture|undefined, bitmap:ImageBitmap|undefined;
   const retiredMaps=new Set<T.Texture>();
   let decal:T.Mesh<DecalGeometry,T.MeshBasicMaterial>|undefined;
@@ -161,6 +168,7 @@ export async function showCockpitEditor(slug:string, title:string, baseSkin?:Coc
   dialog.addEventListener('close',()=>{
     stopped=true;
     cancelAnimationFrame(frame);
+    window.removeEventListener('studio-match-mode',syncRendering);
     observer?.disconnect();
     controls?.dispose();
     clearDecal();
@@ -199,11 +207,12 @@ export async function showCockpitEditor(slug:string, title:string, baseSkin?:Coc
   async function loadPhoto(file:File){
     saveCard.hidden=true;
     const ver=++photoVersion;
-    if(file.size>20*1024*1024){status.textContent='Choose a photo under 20 MB.'; return;}
+    if(file.size>64*1024*1024){status.textContent='Choose a photo under 64 MB.'; return;}
     try{
       const px=await createImageBitmap(file,{imageOrientation:'flipY',premultiplyAlpha:'none',colorSpaceConversion:'default'});
       if(stopped||ver!==photoVersion){px.close();return;}
-      if(px.width>8192||px.height>8192){px.close();throw new Error('Choose a photo under 8192 pixels per side.');}
+      const gpuLimit=Math.min(8192,renderer?.capabilities.maxTextureSize??8192);
+      if(px.width>gpuLimit||px.height>gpuLimit){px.close();throw new Error('Choose a photo up to '+gpuLimit+' pixels per side.');}
       const next=new T.Texture(px);
       next.colorSpace=T.SRGBColorSpace;
       next.minFilter=T.LinearMipmapLinearFilter;next.magFilter=T.LinearFilter;
@@ -221,7 +230,9 @@ export async function showCockpitEditor(slug:string, title:string, baseSkin?:Coc
   upload.onclick=()=>input.click();
   input.onchange=()=>{const file=input.files?.[0];input.value='';if(file)void loadPhoto(file);};
   for(const {id} of ranges)sliders[id].oninput=()=>{updateSliders();redraw();};
+  frameStyle.onchange=()=>redraw();
   resetPhoto.onclick=()=>{
+    frameStyle.value='none';
     for(const {id,value} of ranges)sliders[id].value=String(value);
     updateSliders();redraw();
   };
@@ -276,6 +287,7 @@ export async function showCockpitEditor(slug:string, title:string, baseSkin?:Coc
           replacement.flipY=false;
           replacement.needsUpdate=true;
           retiredMaps.add(original);mat.map=replacement;mat.needsUpdate=true;
+          mat.userData.stockWidth=bmp.width;mat.userData.stockHeight=bmp.height;
         }
         loadedOverrides++;
       }
@@ -386,27 +398,36 @@ export async function showCockpitEditor(slug:string, title:string, baseSkin?:Coc
       if(!selection||!renderer||!photo||!decal||saving)return;
       const asset=String(selection.mesh.material.userData.cockpitTexture);
       const tex=selection.mesh.material.map?.image as {width:number;height:number}|undefined;
-      if(!tex?.width||!tex.height){feedback('Pick another panel to save this photo.','error');return;}
+      const {stockWidth,stockHeight}=selection.mesh.material.userData;
+      const verifiedDimensions=Number.isInteger(stockWidth)&&Number.isInteger(stockHeight)&&stockWidth>0&&stockHeight>0;
+      const stockW=verifiedDimensions?stockWidth:tex?.width;
+      const stockH=verifiedDimensions?stockHeight:tex?.height;
+      if(!stockW||!stockH){feedback('Pick another panel to save this photo.','error');return;}
       saving=true;save.disabled=true;saveCard.hidden=true;void playSound('start');feedback('Saving your cockpit skin…');
       try{
         await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
         if(stopped||!renderer||!selection||!photo)return;
         photoPreview?.update();
+        const uploadThumb=bitmap?captureCockpitPreview(bitmap,true).catch(()=>null):Promise.resolve(null);
+        const largePreview=bitmap&&(bitmap.width>420||bitmap.height>260)?
+          captureCockpitPreview(bitmap,true,1600,1200).catch(()=>null):Promise.resolve(null);
         const thumb=scene&&camera?(renderer.render(scene,camera),captureCockpitPreview(renderer.domElement).catch(()=>null)):Promise.resolve(null);
         const w=size();
-        const [atlasWidth,atlasHeight]=photoAtlasSize(tex.width,tex.height,renderer.capabilities.maxTextureSize);
+        const [atlasWidth,atlasHeight]=photoAtlasSize(stockW,stockH,renderer.capabilities.maxTextureSize);
         const patch=bakePatch(renderer,blockers,selection,photo,rotate(),w,w/aspect,atlasWidth,atlasHeight,effects());
         const result=await invoke<{name:string;width:number;height:number}>('save_cockpit_photo',patch.rgba,{headers:{
           ...(baseSkin?{'x-exterior-folder':encodeURIComponent(baseSkin.folder)}:{}),
           'x-aircraft':slug,'x-stock-texture':asset,'x-stock-width':String(atlasWidth),'x-stock-height':String(atlasHeight),
           'x-patch-x':String(patch.x),'x-patch-y':String(patch.y),'x-patch-width':String(patch.width),'x-patch-height':String(patch.height),
         }});
-        void thumb.then(blob=>{if(blob)return storeCockpitPreview(result.name,blob);}).catch(()=>{});
+        const remember=(value:Promise<Blob|null>,store:(name:string,thumb:Blob)=>Promise<void>)=>
+          value.then(blob=>blob?store(result.name,blob):undefined).catch(()=>{});
+        await Promise.all([remember(uploadThumb,storeUploadedCockpitPreview),remember(largePreview,storeCockpitLargePreview),remember(thumb,storeCockpitPreview)]);
         void playSound('done');
         baseSkin?.onSaved?.();
         if(!stopped)showSavedSkin(result);
         void openSkinFolderIfEnabled(result.name,'live').catch(e=>report(e,'Could not show saved cockpit skin'));
-      }catch(e){if(!stopped){void playSound('error');report(e,'Could not save cockpit for '+slug);feedback('Could not save the cockpit skin. Try again.','error');}}
+      }catch(e){if(!stopped){void playSound('error');report(e,'Could not save cockpit for '+slug);feedback(e instanceof Error?e.message:typeof e==='string'?e:'Could not save the cockpit skin.','error');}}
       finally{saving=false;if(!stopped)save.disabled=!decal||effects().opacity===0;}
     };
     observer=new ResizeObserver(()=>{
@@ -416,7 +437,8 @@ export async function showCockpitEditor(slug:string, title:string, baseSkin?:Coc
     });
     observer.observe(stage);
     const render=()=>{
-      if(stopped||!renderer||!camera||!scene)return;
+      frame=0;
+      if(stopped||document.documentElement.hasAttribute('data-match-paused')||!renderer||!camera||!scene)return;
       controls?.update();
       photoPreview?.update();
       renderer.render(scene,camera);
@@ -432,7 +454,14 @@ export async function showCockpitEditor(slug:string, title:string, baseSkin?:Coc
     viewTools.hidden=false;
     feedback('');
     getHint();
-    render();
+    syncRendering=()=>{
+      if(document.documentElement.hasAttribute('data-match-paused')){
+        if(frame)cancelAnimationFrame(frame);
+        frame=0;
+      }else if(!frame&&!stopped)frame=requestAnimationFrame(render);
+    };
+    window.addEventListener('studio-match-mode',syncRendering);
+    syncRendering();
   }catch(e){
     loading.hidden=true;
     if(!stopped){

@@ -40,24 +40,80 @@ pub(crate) fn model_alias(game: &Path,id: &str)->Option<String> {
     None
 }
 
-fn material_body_names(desc: &Block)->Vec<String>{
+fn numbered_cockpit_atlas(name:&str)->bool {
+    name.rsplit_once("_cockpit_tex").is_some_and(|(family,index)|
+        valid_slug(family) && (1..=2).contains(&index.len()) &&
+        index.bytes().all(|b|b.is_ascii_digit()))
+}
+
+fn legacy_cockpit_colour(model:&str,name:&str,shader:&str)->bool {
+    if !model.ends_with("_cockpit") {return false;}
+    if matches!(model,"h8k2_cockpit"|"h8k3_cockpit") && name=="h8k_inside" {
+        return shader=="dynamic_simple";
+    }
+    if shader!="dynamic_masked_chrome_bump" {return false;}
+    if numbered_cockpit_atlas(name) {return true;}
+    if matches!(model,"a_20_cockpit"|"a_20g_30_cockpit"|"beaufort_mkviii_cockpit") {
+        return name=="aircraft_inside";
+    }
+    if model.starts_with("do_17") || model.starts_with("hp52_hampden_") {
+        return name=="aircraft_inside3_a";
+    }
+    if model.starts_with("stirling_mk") {return name=="aircraft_inside7_a";}
+    if model=="g5n1_cockpit" {return name=="aircraft_inside2_a";}
+    if model=="ar2_cockpit" || model.starts_with("sb_2m_") {return name=="ar2_detail_a";}
+    if model.starts_with("er_2_") {return name=="er2_detail_a";}
+    if model.starts_with("ki49_") {return name=="ki49_detail_a";}
+    if model.starts_with("wellington_mk") {return name=="wellington_mk1c_detail_a";}
+    if model=="h6k4_cockpit" {return name=="h6k4_tex2_c";}
+    if model=="j8m1_cockpit" {
+        return matches!(name,"j8m1_t1"|"j8m1_t2"|"j8m1_t3"|"j8m1_t4"|"j8m1_t6");
+    }
+    if model.starts_with("f_86") {
+        return matches!(name,"f-86a-5_panel1_c"|"f-86a-5_panel2_c"|"f-86a-5_panel3_c"|"f-86a-5_panel4_c"|"f-86a-5_panel5_c");
+    }
+    if model.starts_with("mig_15") || model=="yak_30d_cockpit" {
+        return matches!(name,"mig15_hull_c"|"mig15_planki_c") ||
+            (model=="yak_30d_cockpit" && name=="yak30_d_cocpit_a");
+    }
+    if matches!(model,"hudson_mk_v_cockpit"|"a_29_hudson_cockpit") {
+        return matches!(name,"hudson_mk_v_inside_a"|"hudson_mk_v_interior_c"|"a_29_hudson_interior_c");
+    }
+    if matches!(model,"a_36_cockpit"|"p_51_mk1a_cockpit"|"p_51_mk2_cockpit") {
+        return name=="p51_panel";
+    }
+    if matches!(model,"he_162a_1_cockpit"|"he_162a_2_cockpit") {
+        return matches!(name,"he162_cockpit_level0_d"|"he162_cockpit_level1_d"|"he162_cockpit_level2_d"|"he162_cockpit_level5_d");
+    }
+    if model=="a5m4_cockpit" {
+        return matches!(name,"a5m4_1_c"|"a5m4_2_c"|"a5m4_3_c"|"a5m4_4_c"|"a5m4_5_c"|"a5m4_6_c"|"a5m4_7_c"|"a5m4_9_c");
+    }
+    false
+}
+
+pub(crate) fn material_body_names(desc: &Block)->Vec<String>{
     let Some(tex)=desc.blocks.iter().find(|b|b.name=="tex") else {return Vec::new()};
     let textures:Vec<_>=tex.params.iter().filter_map(|(k,v)|match (k.as_str(),v){
         ("tex",Value::Str(n))=>Some(texture_name(n)),_=>None,
     }).collect();
-    let mut body=Vec::new(); let mut interior=Vec::new();
+    let mut body=Vec::new(); let mut interior=Vec::new(); let mut legacy=Vec::new();
     for mat in desc.blocks.iter().filter(|b|b.name=="matR"||b.name=="matS").flat_map(|b|&b.blocks) {
         let Some(index)=mat.params.iter().find_map(|(k,v)|match (k.as_str(),v){
             ("t0",Value::Int(i)) if *i>=0=>Some(*i as usize),_=>None,
         }) else {continue};
         let Some(n)=textures.get(index).copied() else {continue};
+        let shader=mat.params.iter().find_map(|(k,v)|match(k.as_str(),v){
+            ("cls",Value::Str(shader))=>Some(shader.as_str()),_=>None,
+        }).unwrap_or("");
+        if legacy_cockpit_colour(&desc.name,n,shader){add_unique(&mut legacy,n);}
+
         if !(n.ends_with("_c") || n.ends_with("_a")) || ["label","lable","seat","stick","gauge","glass","hud","mfd","illum","display","counter","pylon","damage","decal","stencil","smoke","_dmg","_dm_"].iter().any(|part|n.contains(part)) {
             continue;
         }
         if n.contains("cockpit") {add_unique(&mut body,n);}
         else if n.split('_').any(|part|matches!(part,"interior"|"inside"|"inner"|"panel"|"dashboard"|"korpus"|"konsol"|"console")) {add_unique(&mut interior,n);}
     }
-    for name in interior { add_unique(&mut body,&name); }
+    for name in interior.into_iter().chain(legacy) { add_unique(&mut body,&name); }
     body
 }
 
@@ -253,6 +309,52 @@ replace_tex{{
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn legacy_panels_require_the_exact_family_and_stock_shader() {
+        let shader="dynamic_masked_chrome_bump";
+        assert!(legacy_cockpit_colour("fw_190a_5_cockpit","fw_190a_5_cockpit_tex2",shader));
+        assert!(legacy_cockpit_colour("f_86f25_cockpit","f-86a-5_panel3_c",shader));
+        assert!(legacy_cockpit_colour("mig_15bis_nr23_cockpit","mig15_hull_c",shader));
+        assert!(!legacy_cockpit_colour("fw_190a_5_cockpit","fw_190a_5_cockpit_tex2","dynamic_illum"));
+        assert!(!legacy_cockpit_colour("f_86f25_cockpit","f-86a-5_gunsight_c",shader));
+        assert!(!legacy_cockpit_colour("f_86f25_cockpit","f_86_c",shader));
+        assert!(!legacy_cockpit_colour("mig_15bis_nr23_cockpit","mig15_equip1_tr_c",shader));
+        assert!(!legacy_cockpit_colour("other_cockpit","f-86a-5_panel3_c",shader));
+    }
+
+    #[test] fn numbered_and_historical_interior_slots_are_not_exterior_or_glass() {
+        let shader="dynamic_masked_chrome_bump";
+        assert!(legacy_cockpit_colour("bf_109g_14_cockpit","bf109g_6_cockpit_tex02",shader));
+        assert!(legacy_cockpit_colour("ta_152h_1_cockpit","fw_190d_12_cockpit_tex3",shader));
+        assert!(legacy_cockpit_colour("hudson_mk_v_cockpit","hudson_mk_v_inside_a",shader));
+        assert!(legacy_cockpit_colour("p_51_mk2_cockpit","p51_panel",shader));
+        assert!(legacy_cockpit_colour("yak_30d_cockpit","yak30_d_cocpit_a",shader));
+        assert!(!legacy_cockpit_colour("bf_109g_14","bf109g_6_cockpit_tex02",shader));
+        assert!(!legacy_cockpit_colour("b5n2_cockpit","b5n2_cockpit_tex05_dmg",shader));
+        assert!(!legacy_cockpit_colour("b5n2_cockpit","b5n2_cockpit_tex05","dynamic_masked_glass_chrome"));
+        assert!(!legacy_cockpit_colour("a5m4_cockpit","a5m4_a",shader));
+        assert!(!legacy_cockpit_colour("he_162a_1_cockpit","he162_cockpit_level3_d",shader));
+        assert!(!legacy_cockpit_colour("hudson_mk_v_cockpit","hudson_mk_v_raf_a",shader));
+    }
+
+    #[test] fn shared_cabin_surfaces_are_aircraft_and_shader_scoped() {
+        let shader="dynamic_masked_chrome_bump";
+        assert!(legacy_cockpit_colour("a_20_cockpit","aircraft_inside",shader));
+        assert!(legacy_cockpit_colour("do_17z_7_cockpit","aircraft_inside3_a",shader));
+        assert!(legacy_cockpit_colour("stirling_mk3_cockpit","aircraft_inside7_a",shader));
+        assert!(legacy_cockpit_colour("h8k3_cockpit","h8k_inside","dynamic_simple"));
+        assert!(!legacy_cockpit_colour("a_20_cockpit","douglas_a_20g_25_usaaf_totvd_c",shader));
+        assert!(!legacy_cockpit_colour("a_20_cockpit","aircraft_inside3_a",shader));
+        assert!(!legacy_cockpit_colour("other_cockpit","aircraft_inside",shader));
+        assert!(legacy_cockpit_colour("ar2_cockpit","ar2_detail_a",shader));
+        assert!(legacy_cockpit_colour("sb_2m_103_cockpit","ar2_detail_a",shader));
+        assert!(legacy_cockpit_colour("wellington_mk10_cockpit","wellington_mk1c_detail_a",shader));
+        assert!(legacy_cockpit_colour("h6k4_cockpit","h6k4_tex2_c",shader));
+        assert!(!legacy_cockpit_colour("wellington_mk10_cockpit","wellington_mk10_a",shader));
+        assert!(!legacy_cockpit_colour("sb_2m_103_cockpit","er2_detail_a",shader));
+        assert!(!legacy_cockpit_colour("h6k4_cockpit","h6k4_tex1_c",shader));
+        assert!(!legacy_cockpit_colour("j8m1_cockpit","j8m1_t5","dynamic_masked_glass_chrome"));
+    }
+
     #[test] fn exact_and_verified_shared_names_only() {
         assert!(valid_slug("f-5c")); assert!(!valid_slug("../f-5c"));
         assert!(!valid_slug("f-5c.dds")); assert_eq!(texture_name("tornado_gr1_cockpit_c$hq*?srgb=1"),"tornado_gr1_cockpit_c");
@@ -357,25 +459,30 @@ pub(crate) fn prepare_photo_texture(stock: Vec<u8>, w: u32, h: u32, m: &Mask) ->
         return Err("Invalid base cockpit texture.".into());
     }
     let mut rgba = if (w,h) == (mw,mh) { stock } else {
-        if w.max(h) > 2048 || (mw,mh) != (w*2,h*2) {
-            return Err("The projected photo does not match the cockpit atlas.".into());
-        }
+        let scale=mw.checked_div(w).filter(|s|s.is_power_of_two() && *s>1)
+            .filter(|s|w.checked_mul(*s)==Some(mw)&&h.checked_mul(*s)==Some(mh))
+            .filter(|_|mw.max(mh)<=4096)
+            .ok_or("The projected photo does not match the cockpit atlas.")? as usize;
         let mut out = vec![0u8; (mw as usize)*(mh as usize)*4];
         let (w,h) = (w as usize,h as usize);
-        for y in 0..mh as usize {
-            let py = y/2;
-            let ny = if y%2==0 { py.saturating_sub(1) } else { (py+1).min(h-1) };
-            for x in 0..mw as usize {
-                let px = x/2;
-                let nx = if x%2==0 { px.saturating_sub(1) } else { (px+1).min(w-1) };
-                let (p,a,b,d) = ((py*w+px)*4,(py*w+nx)*4,(ny*w+px)*4,(ny*w+nx)*4);
+        let coordinates=|n:usize, count:usize| (0..n).map(|p|{
+            let x=(p as f32+0.5)/scale as f32-0.5;
+            let a=x.floor() as isize;
+            let clamp=|i:isize|i.clamp(0,count as isize-1) as usize;
+            (clamp(a),clamp(a+1),x-x.floor())
+        }).collect::<Vec<_>>();
+        let xs=coordinates(mw as usize,w);
+        let ys=coordinates(mh as usize,h);
+        for (y,&(y0,y1,fy)) in ys.iter().enumerate(){
+            for (x,&(x0,x1,fx)) in xs.iter().enumerate(){
+                let (p,a,b,d) = ((y0*w+x0)*4,(y0*w+x1)*4,(y1*w+x0)*4,(y1*w+x1)*4);
                 let target = (y*mw as usize+x)*4;
                 for c in 0..3 {
-                    out[target+c] = ((9*u16::from(stock[p+c])+3*u16::from(stock[a+c])+
-                        3*u16::from(stock[b+c])+u16::from(stock[d+c])+8)/16) as u8;
+                    let top=f32::from(stock[p+c])*(1.0-fx)+f32::from(stock[a+c])*fx;
+                    let bottom=f32::from(stock[b+c])*(1.0-fx)+f32::from(stock[d+c])*fx;
+                    out[target+c]=(top*(1.0-fy)+bottom*fy).round() as u8;
                 }
-                // Alpha is a game material mask; retain the exact nearest mask value.
-                out[target+3] = stock[p+3];
+                out[target+3]=stock[((y/scale)*w+x/scale)*4+3];
             }
         }
         out
@@ -393,6 +500,14 @@ fn photo_atlas_can_add_detail_without_interpolating_the_stock_material_mask() {
     assert_eq!((w,h),(4,2));
     assert_eq!(&result[4..8],&[220,210,200,7]);
     assert_eq!(result.chunks_exact(4).map(|p|p[3]).collect::<Vec<_>>(),[7,7,201,201,7,7,201,201]);
+    m.stock_width=16;
+    m.stock_height=8;
+    let (w,h,result)=prepare_photo_texture(stock.clone(),2,1,&m).unwrap();
+    assert_eq!((w,h),(16,8));
+    for row in result.chunks_exact(16*4){
+        assert!(row[..8*4].chunks_exact(4).all(|p|p[3]==7));
+        assert!(row[8*4..].chunks_exact(4).all(|p|p[3]==201));
+    }
     m.stock_width=3;
     assert!(prepare_photo_texture(stock,2,1,&m).is_err());
 }

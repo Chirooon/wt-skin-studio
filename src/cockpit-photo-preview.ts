@@ -26,7 +26,7 @@ export function createPhotoPreview(renderer:T.WebGLRenderer,occluders:T.Mesh[]){
     reset();
     active=mesh;original=mesh.material;
     coated=original.clone();
-    coated.customProgramCacheKey=()=> 'studio-cockpit-photo-v1';
+    coated.customProgramCacheKey=()=> 'studio-cockpit-photo-v4';
     coated.onBeforeCompile=shader=>{
       Object.assign(shader.uniforms,uniforms);
       shader.vertexShader=projectionVaryings+shader.vertexShader.replace('#include <project_vertex>',`

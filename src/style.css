@@ -467,6 +467,14 @@ progress { display: block; width: 100%; height: 6px; accent-color: var(--highlig
 .installed-art > .icon, .installed-art > .wt-class { width: 23px; height: 23px; }
 .installed-art img { display: block; width: 100%; height: 100%; min-height: 0; }
 .installed-thumbnail { object-fit: cover; }
+.installed-local-cockpit { object-fit: contain; }
+.installed-zoom { position: relative; }
+.installed-zoom::after {
+  content: ''; position: absolute; right: 6px; top: 6px; width: 10px; height: 10px;
+  border-top: 2px solid currentColor; border-right: 2px solid currentColor;
+  color: #fff; filter: drop-shadow(0 1px 2px #000); opacity: 0;
+}
+.installed-zoom:hover::after, .installed-zoom:focus-visible::after { opacity: 1; }
 .installed-render { object-fit: contain; padding: 4px; }
 .installed-copy { min-width: 0; }
 .installed-title, .installed-folder { overflow-wrap: anywhere; }
@@ -628,4 +636,6 @@ progress { display: block; width: 100%; height: 6px; accent-color: var(--highlig
 .cockpit-base-rows{display:grid;gap:6px;max-height:52vh;overflow:auto;margin-top:12px}
 .cockpit-base-row{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;text-align:left;white-space:normal;overflow-wrap:anywhere;gap:1px;padding:8px 10px}
 .cockpit-base-row small{font-weight:400}
+.cockpit-base-recommendation{display:inline-flex;align-items:center;gap:6px;margin-top:3px;color:var(--muted);font-size:11px;font-weight:450}
+.cockpit-base-recommendation .icon{width:13px;height:13px;flex:none}
 .installed-actions{flex-wrap:wrap;justify-content:flex-end}

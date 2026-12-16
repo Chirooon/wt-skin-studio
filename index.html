@@ -188,6 +188,16 @@
           </div>
         </section>
 
+        <section class="settings-group" aria-labelledby="settings-performance">
+          <h2 id="settings-performance">Performance</h2>
+          <div class="settings-list">
+            <div class="setting-row">
+              <div><h3 id="match-setting-label">Pause Studio during matches</h3><p id="match-setting-help">Pause skin browsing and 3D previews when War Thunder detects a match. Vehicle detection stays on.</p></div>
+              <input class="setting-switch" type="checkbox" role="switch" id="match-mode-enabled" aria-labelledby="match-setting-label" aria-describedby="match-setting-help">
+            </div>
+          </div>
+        </section>
+
         <section class="settings-group" aria-labelledby="settings-sound">
           <h2 id="settings-sound">Sound</h2>
           <div class="settings-list">
@@ -274,6 +284,11 @@
   <dialog id="image-viewer" aria-label="Skin image preview">
     <img id="image-viewer-art" alt="">
     <button id="image-viewer-close" class="ghost close" aria-label="Close image"><span data-icon="close"></span></button>
+  </dialog>
+  <dialog id="match-mode" aria-labelledby="match-mode-title" aria-describedby="match-mode-description">
+    <h2 id="match-mode-title">Currently in Match</h2>
+    <p id="match-mode-description">App reduced to safe resources. Use WT Skin Studio best in hangar.</p>
+    <button id="match-ignore" class="ghost" type="button" autofocus>Ignore and continue</button>
   </dialog>
   <div id="toasts" aria-live="polite"></div>
   <script type="module" src="/src/main.ts"></script>

@@ -1,10 +1,13 @@
-## Highlight: 3D cockpit editor
+## Better cockpit previews
 
-Pick an aircraft, open its cockpit, and place a photo right on a panel. You can edit an installed skin directly or combine the cockpit with a matching exterior in Merge. Some aircraft still don't have an editable cockpit.
+- Installed and Merge can show the actual 3D cockpit with your saved skin. Click an image in Installed to see it larger.
+- Cockpit photos keep more detail. You can add a frame, then give both the photo and the frame scratches or wear.
+- The cockpit editor supports more aircraft, including older bombers. If a skin has several files to choose from, the picker points out where to start.
 
-- Browse has a new layout. Pick a skin to preview it on the right without leaving the list.
-- Filter for historical or anime skins. Matching posts keep loading as you scroll.
-- Installed shows the most recently changed skins first.
-- You can replay the tutorial in Settings and find release notes in the sidebar.
+## While you play
 
-Download the Windows x64 installer below. It is unsigned.
+- Studio checks for vehicle changes once a second. Turn the optional match pause on or off under **Settings → Performance**. Vehicle detection stays on.
+- Large universal tank packs can install just the textures needed for the selected vehicle.
+- Release notes now show the date and group small changes together.
+
+Download the Windows x64 setup below. The installer is unsigned.

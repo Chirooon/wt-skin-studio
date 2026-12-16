@@ -23,6 +23,58 @@ fn name_ok(s: &str) -> bool {
         s.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
 }
 
+fn resize_preview_png(bytes:Vec<u8>, limit:u32)->Result<Vec<u8>> {
+    let mut decoder=png::Decoder::new(std::io::Cursor::new(&bytes));
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut reader=decoder.read_info()?;
+    let width=reader.info().width;
+    let height=reader.info().height;
+    if width.max(height)<=limit {return Ok(bytes);}
+    if width.max(height)>8192 {return Err("Cockpit preview texture dimensions exceed 8K".into());}
+    let mut raw=vec![0;reader.output_buffer_size().ok_or("Invalid PNG size")?];
+    let frame=reader.next_frame(&mut raw)?;
+    let channels=frame.color_type.samples();
+    let w=(width*limit/width.max(height)).max(1);
+    let h=(height*limit/width.max(height)).max(1);
+    let mut out=vec![0;w as usize*h as usize*channels];
+    let masked=matches!(frame.color_type,png::ColorType::Rgba|png::ColorType::GrayscaleAlpha);
+    for y in 0..h {
+        let y0=y*height/h;
+        let y1=((y+1)*height/h).max(y0+1);
+        for x in 0..w {
+            let x0=x*width/w;
+            let x1=((x+1)*width/w).max(x0+1);
+            let mut sum=[0u32;4];
+            let mut weights=0u32;
+            let mut count=0u32;
+            for sy in y0..y1 {
+                for sx in x0..x1 {
+                    let i=sy as usize*frame.line_size+sx as usize*channels;
+                    let weight=if masked {u32::from(raw[i+channels-1])} else {1};
+                    for c in 0..channels {
+                        sum[c]+=u32::from(raw[i+c])*if masked && c+1==channels {1} else {weight};
+                    }
+                    weights+=weight;
+                    count+=1;
+                }
+            }
+            let i=(y*w+x) as usize*channels;
+            for c in 0..channels {
+                let total=if masked && c+1==channels {count}else{weights};
+                out[i+c]=if total>0 {((sum[c]+total/2)/total) as u8}else{0};
+            }
+        }
+    }
+    let mut result=Vec::new();
+    {
+        let mut encoder=png::Encoder::new(&mut result,w,h);
+        encoder.set_color(frame.color_type);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.write_header()?.write_image_data(&out)?;
+    }
+    Ok(result)
+}
+
 fn glb(doc_path: &Path, stocks: &[Option<String>], sources: &[Option<String>], model: &str) -> Result<Vec<u8>> {
     let dir = doc_path.parent().ok_or("Missing model directory")?;
     let read = |s: &str| -> Result<Vec<u8>> {
@@ -34,8 +86,26 @@ fn glb(doc_path: &Path, stocks: &[Option<String>], sources: &[Option<String>], m
     let mut doc: Value = serde_json::from_slice(&fs::read(doc_path)?)?;
     let mut bin = read(doc["buffers"][0]["uri"].as_str().ok_or("Missing model buffer")?)?;
     let mut views = doc["bufferViews"].as_array().cloned().ok_or("Missing model buffer views")?;
-    for img in doc["images"].as_array_mut().ok_or("Missing model images")? {
-        let data = read(img["uri"].as_str().ok_or("Missing image name")?)?;
+    let texture_sources=doc["textures"].as_array().into_iter().flatten().map(|t|t["source"].as_u64()).collect::<Vec<_>>();
+    let images=doc["images"].as_array_mut().ok_or("Missing model images")?;
+    let paths:Vec<_>=images.iter().map(|img|{
+        let name=img["uri"].as_str().filter(|s|name_ok(s)).ok_or("Invalid model image name")?;
+        Ok(dir.join(name))
+    }).collect::<Result<_>>()?;
+    let cap=120usize*1024*1024;
+    let predicted=paths.iter().try_fold(bin.len(),|size,path| -> Result<usize>{
+        Ok(size.saturating_add(usize::try_from(fs::metadata(path)?.len())?).saturating_add(4))
+    })?;
+    let limit=if predicted>cap {
+        let max_side=((cap.saturating_sub(bin.len())/paths.len().max(1)/4) as f64).sqrt() as u32;
+        Some(max_side.clamp(128,2048))
+    }else{None};
+    let mut image_sizes=Vec::with_capacity(images.len());
+    for img in images {
+        let mut data = read(img["uri"].as_str().ok_or("Missing image name")?)?;
+        let size=data.get(16..24).filter(|_|data.starts_with(b"\x89PNG\r\n\x1a\n")).map(|d|(u32::from_be_bytes(d[..4].try_into().unwrap()),u32::from_be_bytes(d[4..].try_into().unwrap())));
+        image_sizes.push(size);
+        if let Some(size)=limit {data=resize_preview_png(data,size)?;}
         bin.resize(bin.len().next_multiple_of(4), 0);
         views.push(json!({"buffer":0, "byteOffset":bin.len(), "byteLength":data.len()}));
         *img = json!({"bufferView":views.len()-1, "mimeType":"image/png"});
@@ -47,7 +117,11 @@ fn glb(doc_path: &Path, stocks: &[Option<String>], sources: &[Option<String>], m
     doc["scenes"][0]["extras"] = json!({"stockCockpit":model});
     if let Some(materials) = doc["materials"].as_array_mut() {
         for ((mat, asset), src) in materials.iter_mut().zip(stocks).zip(sources) {
+            let size=mat["pbrMetallicRoughness"]["baseColorTexture"]["index"].as_u64()
+                .and_then(|i|texture_sources.get(i as usize).copied().flatten())
+                .and_then(|i|image_sizes.get(i as usize).copied().flatten());
             mat["extras"] = json!({"cockpitTexture":asset, "stockSource":src});
+            if let Some((w,h))=size {mat["extras"]["stockWidth"]=json!(w);mat["extras"]["stockHeight"]=json!(h);}
         }
     }
     let mut metadata = serde_json::to_vec(&doc)?;
@@ -198,4 +272,25 @@ pub fn preview(game: &Path, id: &str) -> Result<Vec<u8>> {
     let out: PathBuf = stage.path().join("preview");
     wt_unpack::gltf::write(&v, &out)?;
     glb(&out.join(format!("{model}.gltf")), &stocks, &v.materials.iter().map(|m|m.color_key.clone()).collect::<Vec<_>>(), &model)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test] fn oversized_preview_mask_uses_only_visible_pixel_colours() {
+        let mut png=Vec::new();
+        {
+            let mut enc=png::Encoder::new(&mut png,2,1);
+            enc.set_color(png::ColorType::Rgba);
+            enc.set_depth(png::BitDepth::Eight);
+            enc.write_header().unwrap().write_image_data(&[200,30,10,255,1,1,250,0]).unwrap();
+        }
+        assert_eq!(resize_preview_png(png.clone(),2).unwrap(),png);
+        let reduced=resize_preview_png(png,1).unwrap();
+        let mut rd=png::Decoder::new(std::io::Cursor::new(reduced)).read_info().unwrap();
+        let mut out=vec![0;rd.output_buffer_size().unwrap()];
+        let frame=rd.next_frame(&mut out).unwrap();
+        assert_eq!((frame.width,frame.height),(1,1));
+        assert_eq!(&out[..4],&[200,30,10,128]);
+    }
 }

@@ -33,7 +33,7 @@ function fixture(){
     {id:'tomcat_a',name:'Tomcat exterior',aircraft:'tomcat_a'},
   ];
   const names={mirage_a:'Mirage',tomcat_a:'F-14A Tomcat',tornado_mfg:'Tornado IDS MFG'};
-  const calls=[],sounds=[],folderOpens=[];
+  const calls=[],sounds=[],folderOpens=[],previewCopies=[];
   const js=ts.transpileModule(readFileSync(new URL('./skin-merge.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
   const exports={};
   runInNewContext(js,{exports,document,URL,Blob,HTMLImageElement:ImageElement,HTMLElement:Element,
@@ -45,7 +45,8 @@ function fixture(){
         openSkinFolderIfEnabled:async(name,target)=>folderOpens.push({name,target,auto:true})
       };
       if(id==='./vehicle-picker')return {artUrl:()=>''};
-      if(id==='./cockpit-thumbnails')return {cockpitPreview:async()=>undefined};
+      if(id==='./cockpit-snapshot-queue')return {queueCockpitSnapshot(){}};
+      if(id==='./cockpit-thumbnails')return {cockpitPreview:async()=>undefined,copyCockpitPreviews:async(source,target,snapshotId)=>previewCopies.push({source,target,snapshotId})};
       if(id==='@tauri-apps/api/core')return {invoke:async(key,args)=>{
         calls.push({key,args});
         if(key==='list_cockpit_merge_options')return {cockpits:ships,exteriors:skins};
@@ -56,10 +57,10 @@ function fixture(){
     }
   });
   const refresh=exports.setupSkinMerge(()=>{},slug=>names[slug]??slug,async()=>[{id:'mfg_green',title:'Immelmann Green',thumbnail:'https://example.invalid/preview.png'},{id:'different_plane',title:'Mirage downloaded',post:'https://live.warthunder.com/post/123/en/'}],async()=> '');
-  return {get,refresh,calls,sounds,folderOpens};
+  return {get,refresh,calls,sounds,folderOpens,previewCopies};
 }
 test('search finds a variant by aircraft name and a matching exterior by post title',async()=>{
-  const {get,refresh,calls,sounds,folderOpens}=fixture();
+  const {get,refresh,calls,sounds,folderOpens,previewCopies}=fixture();
   await refresh();
   assert.equal(get('selected-cockpit').classList.contains('is-empty'),true);
   assert.equal(get('selected-exterior').classList.contains('is-empty'),true);
@@ -86,6 +87,7 @@ test('search finds a variant by aircraft name and a matching exterior by post ti
   assert.equal(get('submit').disabled,false);
   await get('form').onsubmit({preventDefault(){}});
   assert.equal(calls.at(-1).key,'merge_cockpit_skin');
+  assert.deepEqual(previewCopies,[{source:'folder-11',target:'new merged skin',snapshotId:'folder-11|tornado_mfg'}]);
   assert.deepEqual(folderOpens,[{name:'new merged skin',target:'live',auto:true}]);
   get('open').onclick();
   assert.deepEqual(folderOpens.at(-1),{name:'new merged skin',target:'live',auto:false});

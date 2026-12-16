@@ -4,27 +4,46 @@ const cacheKey='studio-releases-v1';
 const seenKey='studio-release-seen';
 const lifetime=6*60*60*1000;
 
-type Note={tag:string,title:string,lines:string[],highlight?:string};
+type Note={tag:string,title:string,lines:string[],highlight?:string,date?:string};
 type ReleaseCache={time:number,notes:Note[]};
 type Destination='project'|'releases'|'version';
 type Options={version:string,desktop:boolean,open:(page:Destination,tag?:string)=>Promise<void>,translate:(line:string)=>string};
 const known:Note[]=[
-  {tag:'v4.0.10',title:'Skins on Live and Dev',lines:['Pick which game gets new skins. Live is still the default.','Copy selected skins between Live and Dev without replacing your existing copies.','New folders use the skin title instead of a generic vehicle name.']},
-  {tag:'v4.0.9',title:'Simpler skin removal',lines:['Removing a skin frees the space right away. There is no Undo.','Removing everything still asks you to confirm first.']},
-  {tag:'v4.0.6',title:'A better gallery and vehicle picker',lines:['Skin previews are bigger, and you can switch the app between English and Russian.','Find vehicles using flags, class icons and Realistic Battles ratings.']},
-  {tag:'v4.0.5',title:'Find and pin your vehicles',lines:['Pin the vehicles you use most. Recent choices are easy to find again.','The picker only loads previews when you search.']},
+  {tag:'v4.0.10',date:'2026-12-11',title:'Skins on Live and Dev',lines:['Pick which game gets new skins. Live is still the default.','Copy selected skins between Live and Dev without replacing your existing copies.','New folders use the skin title instead of a generic vehicle name.']},
+  {tag:'v4.0.9',date:'2026-12-06',title:'Simpler skin removal',lines:['Removing a skin frees the space right away. There is no Undo.','Removing everything still asks you to confirm first.']},
+  {tag:'v4.0.6',date:'2026-12-06',title:'A better gallery and vehicle picker',lines:['Skin previews are bigger, and you can switch the app between English and Russian.','Find vehicles using flags, class icons and Realistic Battles ratings.']},
+  {tag:'v4.0.5',date:'2026-12-04',title:'Find and pin your vehicles',lines:['Pin the vehicles you use most. Recent choices are easy to find again.','The picker only loads previews when you search.']},
 ];
-const thisBuild=[
-  'Browse now shows the selected skin in a side panel.',
-  'Filter for historical or anime skins. More results load as you scroll.',
-  'Installed shows recently changed skins first.',
-  'Replay the tutorial from Settings.',
+export const since4010:Note[]=[
+  {tag:'v4.1.8',date:'2026-12-16',title:'Better cockpit previews and match settings',lines:["Installed and Merge show screenshots of the actual 3D cockpit where available. In Installed, click any preview to see it larger.","When more than one file fits, the picker points out the first choice as a starting point. Aircraft names in the editor use the same symbols as the vehicle list.","Cockpit photos retain more detail and support print, postcard, 35 mm film and anodized metal frames. Scratches and wear now affect the frame too.","More aircraft have editable stock cockpits, including older bombers. Saving a cockpit photo with an existing exterior no longer fails on a false texture conflict.","Studio checks for vehicle changes every second. The optional match pause reduces background work while you play; vehicle detection stays on.","Large universal tank packs can install just the textures needed for the selected vehicle.","Release notes show a date without a time and group small changes together."]},
+  {
+    "tag": "v4.1.0",
+    "date": "2026-12-14",
+    "title": "3D cockpit editor",
+    "lines": [
+      "Use the real cockpit model to place a photo on a panel, then adjust its size, angle, color and opacity before saving. Create a stock cockpit template when you want to edit the texture separately.",
+      "Choose Edit cockpit from an opened Browse post or an Installed skin. Or use Merge to pair a cockpit with an exterior for the same aircraft.",
+      "Browse shows the selected skin in a side panel. Show only historical or anime skins, hide anime, or put historical skins first. More matches load as you scroll.",
+      "Installed shows recently changed skins first. Merge has preview images and can separate self-made cockpit skins from downloaded ones.",
+      "The new layout includes an aircraft preview, a welcome tour you can replay from Settings, release notes, and an option to open Explorer after saving or merging."
+    ]
+  }
 ];
 const tagPattern=/^v\d{1,5}\.\d{1,5}\.\d{1,5}$/;
 function compare(a:string,b:string){
   const aa=a.replace(/^v/,'').split('.').map(Number),bb=b.replace(/^v/,'').split('.').map(Number);
   for(let i=0;i<3;i++){const order=aa[i]-bb[i];if(order)return order;}
   return 0;
+}
+export function releaseDay(value:unknown){
+  if(typeof value!=='string')return undefined;
+  const day=value.slice(0,10);
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(day))return undefined;
+  const date=new Date(day+'T00:00:00Z');
+  return Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===day?day:undefined;
+}
+export function displayReleaseDay(day:string,language:string){
+  return new Intl.DateTimeFormat(language,{dateStyle:'medium',timeZone:'UTC'}).format(new Date(day+'T00:00:00Z'));
 }
 function cleanLine(value:string){
   return value.replace(/!\[[^\]]*\]\([^)]*\)/g,'').replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/<[^>]*>/g,'').replace(/[*`#_]+/g,'').trim().slice(0,200);
@@ -40,7 +59,8 @@ export function normalizeReleaseNotes(input:unknown):Note[]{
     const lines=body.filter(line=>/^\s*[-*]\s+/.test(line)).map(line=>cleanLine(line.replace(/^\s*[-*]\s+/,''))).filter(Boolean).slice(0,4);
     const featured=body.find(line=>/^\s*#{2,3}\s+highlight\s*:\s*\S/i.test(line));
     const highlight=featured?cleanLine(featured.replace(/^\s*#{2,3}\s+highlight\s*:\s*/i,'')).slice(0,90):'';
-    found.set(tag,{tag,title:title||tag,lines,...(highlight?{highlight}:{})});
+    const date=releaseDay(item.published_at);
+    found.set(tag,{tag,title:title||tag,lines,...(highlight?{highlight}:{}),...(date?{date}:{})});
   }
   return [...found.values()].sort((a,b)=>compare(b.tag,a.tag));
 }
@@ -51,7 +71,7 @@ function write(key:string,value:unknown){try{localStorage.setItem(key,JSON.strin
 function eligibleCache(value:unknown):value is ReleaseCache{
   if(!value||typeof value!=='object')return false;
   const {time,notes}=value as ReleaseCache;
-  return Number.isFinite(time)&&Array.isArray(notes)&&notes.length<=40&&notes.every(n=>n&&tagPattern.test(n.tag)&&typeof n.title==='string'&&Array.isArray(n.lines)&&n.lines.every(l=>typeof l==='string')&&(n.highlight===undefined||typeof n.highlight==='string'));
+  return Number.isFinite(time)&&Array.isArray(notes)&&notes.length<=40&&notes.every(n=>n&&tagPattern.test(n.tag)&&typeof n.title==='string'&&Array.isArray(n.lines)&&n.lines.every(l=>typeof l==='string')&&(n.highlight===undefined||typeof n.highlight==='string')&&(n.date===undefined||releaseDay(n.date)===n.date));
 }
 export function setupReleaseNotes(options:Options){
   const byId=<T extends HTMLElement>(id:string)=>document.getElementById(id) as T;
@@ -73,27 +93,14 @@ export function setupReleaseNotes(options:Options){
   }
   byId('about-project-link').onclick=e=>{e.preventDefault();openLink('project');};
   byId('release-notes-github').onclick=e=>{e.preventDefault();openLink('releases');};
-  function renderFeature(){
-    const feature=node('section','release-feature');
-    const heading=node('h3','release-feature-heading');
-    heading.append(node('span','release-underline',tr('3D cockpit editor')));
-    const text='You can now put a photo on a cockpit panel. To add one to a skin you already use, choose Edit cockpit in Installed.';
-    feature.append(heading,node('p','release-feature-intro',tr(text)));
-    return feature;
-  }
-  function renderOtherChanges(){
-    const section=node('section','release-other');
-    section.append(node('h3','release-section-heading',tr('Other changes')));
-    const rows=node('ul','release-other-list');
-    for(const line of thisBuild)rows.append(node('li','',tr(line)));
-    section.append(rows);
-    return section;
-  }
   function render(){
     const notes=new Map(cache.notes.map(note=>[note.tag,note]));
-    for(const note of known)notes.set(note.tag,note);
+    for(const note of [...known,...since4010.filter(n=>compare(n.tag,options.version)<=0)]){
+      const date=notes.get(note.tag)?.date??note.date;
+      notes.set(note.tag,{...note,date});
+    }
     const entries=[...notes.values()].sort((a,b)=>compare(b.tag,a.tag));
-    const newest=entries.find(note=>compare(note.tag,options.version)>0);
+    const newest=cache.notes.find(note=>compare(note.tag,options.version)>0);
     if(newest&&dialog.open)write(seenKey,newest.tag);
     const seen=read(seenKey,'');
     dot.hidden=!newest||seen===newest.tag;
@@ -101,24 +108,33 @@ export function setupReleaseNotes(options:Options){
     checkButton.hidden=!options.desktop;
     checkButton.disabled=checking;
     state.textContent=tr(checking?'Checking GitHub…':failed?'Could not check GitHub. Saved notes are still here.':newest?'A new version is available.':checked?'You have the latest release.':'');
-    const signature=JSON.stringify(entries);
+    const published=new Set([...cache.notes.map(note=>note.tag),...known.map(note=>note.tag),'v4.1.0']);
+    const signature=JSON.stringify([entries,[...published]]);
     if(signature===contentSignature)return;
     contentSignature=signature;
     const previous=list.querySelector('.release-history');
     const expanded=new Set(Array.from(dialog.open?previous?.querySelectorAll<HTMLDetailsElement>('details[open]')??[]:[]).map(el=>el.dataset.version));
     const previousSummary=document.activeElement?.closest<HTMLElement>('.release-entry-heading')?.parentElement?.dataset.version;
     const history=node('section','release-history');
-    history.append(node('h3','release-section-heading',tr('Release history')));
+    history.append(node('h3','release-section-heading',tr('Updates since 4.0.10')));
     for(const [index,note] of entries.entries()){
+      if(note.tag==='v4.0.10')history.append(node('h3','release-section-heading release-older',tr('Earlier releases')));
       const entry=node('details','release-entry');
       entry.dataset.version=note.tag;
       entry.open=expanded.has(note.tag)||((!previous||!dialog.open)&&index===0)||Boolean(newest?.tag===note.tag&&!previous?.querySelector('[data-version="'+note.tag+'"]'));
       const head=node('summary','release-entry-heading');
-      const name=node('span','release-entry-title',tr(note.title));
+      const name=node('span','release-entry-title'+(note.tag==='v4.1.0'?' release-cockpit-title':''),tr(note.title));
       const version=node('span','release-version',note.tag.slice(1));
       const chevron=node('span','release-chevron');
       chevron.setAttribute('aria-hidden','true');
-      head.append(version,name,chevron);
+      head.append(version,name);
+      if(note.date){
+        const date=node('time','release-date',displayReleaseDay(note.date,document.documentElement.lang||'en'));
+        date.dateTime=note.date;
+        head.dataset.dated='true';
+        head.append(date);
+      }
+      head.append(chevron);
       const body=node('div','release-entry-body');
       if(note.highlight)body.append(node('p','release-archive-highlight release-underline',tr(note.highlight)));
       if(note.lines.length){
@@ -126,13 +142,15 @@ export function setupReleaseNotes(options:Options){
         for(const line of note.lines)bullets.append(node('li','',tr(line)));
         body.append(bullets);
       }else body.append(node('p','',tr('Read this release on GitHub for details.')));
-      const link=node('a','release-link',tr('View release on GitHub'));
-      link.href=repository+'/releases/tag/'+note.tag;
-      link.onclick=e=>{e.preventDefault();openLink('version',note.tag);};
-      body.append(link);
+      if(published.has(note.tag)){
+        const link=node('a','release-link',tr('View release on GitHub'));
+        link.href=repository+'/releases/tag/'+note.tag;
+        link.onclick=e=>{e.preventDefault();openLink('version',note.tag);};
+        body.append(link);
+      }
       entry.append(head,body);history.append(entry);
     }
-    list.replaceChildren(renderFeature(),renderOtherChanges(),history);
+    list.replaceChildren(history);
     if(previousSummary)history.querySelector<HTMLElement>('[data-version="'+previousSummary+'"] summary')?.focus();
   }
   async function check(force=false){
@@ -156,5 +174,5 @@ export function setupReleaseNotes(options:Options){
   byId('release-notes-close').onclick=()=>dialog.close();
   checkButton.onclick=()=>void check(true);
   render();
-  if(options.desktop)window.setTimeout(()=>void check(),1400);
+  return ()=>void check();
 }

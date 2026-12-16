@@ -228,7 +228,17 @@ def merge_copy_manifest(source_target,destination_target,names,destination_root)
         previous_names=previous.get("folders",[]) if isinstance(previous,dict) else previous
         prior=[path.name for path in entry_paths(destination_root,previous_names if isinstance(previous_names,list) else [])]
         fields=previous if isinstance(previous,dict) else {}
-        target_data[post]={**info,**fields,"folders":list(dict.fromkeys([*prior,*additions]))}
+        variant_map={}
+        for source,allowed in ((fields,set(prior)),(info,set(additions))):
+            variants=source.get("variantFolders")
+            if not isinstance(variants,dict):
+                continue
+            for vehicle,files in variants.items():
+                if isinstance(files,list):
+                    kept=[name for name in files if isinstance(name,str) and name in allowed]
+                    if kept:
+                        variant_map[vehicle]=list(dict.fromkeys([*variant_map.get(vehicle,[]),*kept]))
+        target_data[post]={**info,**fields,"folders":list(dict.fromkeys([*prior,*additions])),"variantFolders":variant_map}
     save(manifest_file(destination_target),target_data)
 
 def finish_install(a,root,target,names,mirror):
@@ -349,13 +359,28 @@ def hangar_slug(markup):
     match=re.search(r"""<li\b[^>]*\bid\s*=\s*["']?ind-type\b["']?[^>]*>\s*type\s*=\s*([^<>\s]+)""",markup,re.I)
     return vehicle_slug(match.group(1)) if match else None
 
-def hangar():
+def match_map(session):
+    try:
+        response=session.get("http://127.0.0.1:8111/map_info.json",timeout=(0.2,0.3),allow_redirects=False)
+        if 200 <= response.status_code < 300:
+            data=response.json()
+            if isinstance(data,dict) and isinstance(data.get("valid"),bool):
+                return data["valid"]
+    except (requests.RequestException,ValueError):
+        pass
+    return None
+
+def hangar(check_match=False):
     """Use only the game's public local endpoints and never guess a model."""
     online=False
     flight_data=False
     with requests.Session() as s:
         s.trust_env=False
-        for path,source in (("indicators","indicators"),("state","state"),("","web")):
+        in_match=match_map(s) if check_match else None
+        endpoints=(("indicators","indicators"),("state","state"))
+        if in_match is not True:
+            endpoints+=(("","web"),)
+        for path,source in endpoints:
             try:
                 r=s.get("http://127.0.0.1:8111/"+path,timeout=(0.45,0.65),allow_redirects=False)
                 online=True
@@ -369,11 +394,11 @@ def hangar():
                 else:
                     slug=hangar_slug(r.text)
                 if slug:
-                    return {"online":True,"slug":slug,"source":source,"status":"detected"}
+                    return {"online":True,"slug":slug,"source":source,"status":"detected","inMatch":in_match}
             except (requests.RequestException,ValueError):
                 continue
     status="no_vehicle_id" if flight_data else "waiting" if online else "offline"
-    return {"online":online,"slug":None,"source":None,"status":status}
+    return {"online":online or in_match is not None,"slug":None,"source":None,"status":status,"inMatch":in_match}
 
 def get_catalog(force=False):
     with CATALOG:
@@ -429,25 +454,156 @@ def safe_entry(name):
             raise ValueError("Reserved Windows file name.")
     return segs
 
+PACK_DOWNLOAD_LIMIT=4 * 1024**3
+PACK_ENTRY_LIMIT=20000
+PACK_INDEX_LIMIT=32 * 1024**2
+SKIN_TEXTURES={".dds",".tga",".png"}
+SKIN_REFS=re.compile(r'(?im)\b(?:to|tex|texture)\s*:\s*t\s*=\s*"([^"\r\n]+)"')
+
+def archive_entries(z,max_entries):
+    info=z.infolist()
+    if len(info)>max_entries:
+        raise ValueError(f"Archive contains more than {max_entries:,} entries.")
+    entries={}
+    kinds=set()
+    for x in info:
+        raw_name=getattr(x,"orig_filename",x.filename)
+        if len(raw_name)>2048:
+            raise ValueError("Archive path is too long.")
+        parts=tuple(safe_entry(raw_name))
+        if len(parts)>64:
+            raise ValueError("Archive folders are nested too deeply.")
+        key=tuple(p.casefold() for p in parts)
+        attrs=x.external_attr>>16
+        if key in entries or stat.S_ISLNK(attrs) or x.external_attr & 0x400:
+            raise ValueError("Duplicate path or linked entry in archive.")
+        entries[key]=(parts,x)
+        if not x.is_dir():
+            kinds.add(Path(parts[-1]).suffix.lower())
+    if ".blk" not in kinds or not kinds.intersection(SKIN_TEXTURES):
+        raise ValueError("A skin needs a .blk and a DDS, TGA or PNG texture.")
+    for key in entries:
+        for i in range(1,len(key)):
+            if key[:i] in entries and not entries[key[:i]][1].is_dir():
+                raise ValueError("A ZIP file is also used as a folder.")
+    return entries
+
+def verify_archive_index(path):
+    with path.open("rb") as f:
+        end=zipfile._EndRecData(f)
+    if end is None:
+        raise ValueError("WT Live did not return a readable ZIP archive.")
+    if end[zipfile._ECD_SIZE]>PACK_INDEX_LIMIT:
+        raise ValueError("ZIP file list is too large to open safely.")
+
 def check_zip(path):
     if path.stat().st_size>old.MAX_ZIP_SIZE:
         raise ValueError("Archive exceeds 2 GB.")
+    verify_archive_index(path)
     with zipfile.ZipFile(path) as z:
-        info=z.infolist()
-        if len(info)>old.MAX_ZIP_FILES or sum(x.file_size for x in info)>old.MAX_ZIP_SIZE:
-            raise ValueError("Archive exceeds installation limits.")
-        kinds=set()
-        seen=set()
-        for x in info:
-            name=safe_entry(x.filename)
-            key="/".join(name).casefold()
-            if key in seen or stat.S_ISLNK(x.external_attr>>16):
-                raise ValueError("Duplicate path or symlink in archive.")
-            seen.add(key)
-            if not x.is_dir():
-                kinds.add(Path(name[-1]).suffix.lower())
-        if ".blk" not in kinds or not kinds.intersection({".dds",".tga",".png"}):
-            raise ValueError("A skin needs a .blk and a DDS, TGA or PNG texture.")
+        entries=archive_entries(z,old.MAX_ZIP_FILES)
+        if sum(x.file_size for _,x in entries.values())>old.MAX_ZIP_SIZE:
+            raise ValueError("Archive exceeds the 2 GB unpacked installation limit.")
+
+def vehicle_key(text):
+    return re.sub(r"[-_]+","_",text.casefold())
+
+def select_vehicle_files(z,entries,vehicle):
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,139}",vehicle):
+        return None
+    blocks=[(key,parts,entry) for key,(parts,entry) in entries.items() if not entry.is_dir() and key[-1].endswith(".blk")]
+    if len(blocks)<2:
+        return None
+    slug=vehicle_key(vehicle)
+    matches=[(key,parts,entry) for key,parts,entry in blocks if (
+        vehicle_key(Path(key[-1]).stem) in {slug,"template_"+slug} or
+        (len(key)>1 and vehicle_key(key[-2]) in {slug,"template_"+slug} and key[-1] in {"content.blk","skin.blk","camouflage.blk"})
+    )]
+    if not matches:
+        return None
+    if len(matches)>24:
+        raise ValueError("This pack contains more than 24 variants for the selected vehicle.")
+    textures={}
+    for key,(parts,entry) in entries.items():
+        if not entry.is_dir() and Path(key[-1]).suffix in SKIN_TEXTURES:
+            textures.setdefault(key[-1],[]).append(key)
+    groups=[]
+    for key,parts,block in matches:
+        if block.file_size>512*1024:
+            raise ValueError("The chosen vehicle has an unusually large BLK file.")
+        with z.open(block) as source:
+            text=source.read(512*1024+1).decode("utf-8-sig",errors="replace")
+        refs=[ref for ref in SKIN_REFS.findall(text) if Path(ref.replace(chr(92),"/")).suffix.casefold() in SKIN_TEXTURES]
+        if not refs:
+            return None
+        files={(parts[-1].casefold(),):((parts[-1],),block)}
+        for ref in refs:
+            if len(ref)>1024:
+                raise ValueError("Texture reference is too long.")
+            rel=tuple(safe_entry(ref.replace(chr(92)*2,chr(92))))
+            if len(rel)>32:
+                raise ValueError("Texture reference is nested too deeply.")
+            norm=tuple(part.casefold() for part in rel)
+            probes=(key[:-1]+norm,norm)
+            src=next((k for k in probes if k in entries and not entries[k][1].is_dir()),None)
+            if src is None:
+                candidates=textures.get(norm[-1],[])
+                if len(candidates)==1:
+                    src=candidates[0]
+            if src is None:
+                raise ValueError(f"The ZIP does not contain an unambiguous texture for {rel[-1]}.")
+            if norm in files and files[norm][1] is not entries[src][1]:
+                raise ValueError("Conflicting texture references in the selected variant.")
+            files[norm]=(rel,entries[src][1])
+        groups.append(list(files.values()))
+    if sum(len(g) for g in groups)>old.MAX_ZIP_FILES or sum(e.file_size for g in groups for _,e in g)>old.MAX_ZIP_SIZE:
+        raise ValueError("The selected vehicle still exceeds the 2 GB unpacked installation limit.")
+    return groups
+
+def extract_vehicle_files(z,stage,groups,cancelled):
+    needed=sum(entry.file_size for group in groups for _,entry in group)
+    if needed + 64*1024**2 > shutil.disk_usage(stage).free:
+        raise ValueError("Not enough space to unpack the selected vehicle.")
+    total=0
+    names=[]
+    for i,group in enumerate(groups,1):
+        name=f"Variant {i}"
+        root=stage/name
+        root.mkdir()
+        for parts,entry in group:
+            path=root.joinpath(*parts)
+            path.parent.mkdir(parents=True,exist_ok=True)
+            written=0
+            with z.open(entry) as source, path.open("xb") as target:
+                while chunk:=source.read(256*1024):
+                    if cancelled.is_set():
+                        raise RuntimeError("Download cancelled.")
+                    written+=len(chunk)
+                    total+=len(chunk)
+                    if written>entry.file_size or total>old.MAX_ZIP_SIZE:
+                        raise ValueError("Selected archive data exceeds its verified size.")
+                    target.write(chunk)
+            if written!=entry.file_size:
+                raise ValueError("The selected archive data is incomplete.")
+        names.append(name)
+    return old.DownloadResult(True,"Installed selected vehicle",names)
+
+def install_download_archive(path,stage,title,vehicle,cancelled):
+    if path.stat().st_size>PACK_DOWNLOAD_LIMIT:
+        raise ValueError("Download archive exceeds 4 GB.")
+    verify_archive_index(path)
+    with zipfile.ZipFile(path) as z:
+        entries=archive_entries(z,PACK_ENTRY_LIMIT)
+        groups=select_vehicle_files(z,entries,vehicle)
+        if groups:
+            return extract_vehicle_files(z,stage,groups,cancelled),True
+        oversized=(len(entries)>old.MAX_ZIP_FILES or path.stat().st_size>old.MAX_ZIP_SIZE or
+                   sum(e.file_size for _,e in entries.values())>old.MAX_ZIP_SIZE)
+        if oversized:
+            if not vehicle:
+                raise ValueError("This pack is too large to install in full. Pick your vehicle in Browse and download it again.")
+            raise ValueError("This pack is too large to install in full, and it has no matching BLK for the selected vehicle.")
+    return old.ZipSkinInstaller(stage).install_zip(path,skin_folder_name(title)),False
 
 def is_link(p):
     return p.is_symlink() or getattr(p,"is_junction",lambda:False)()
@@ -478,10 +634,16 @@ def activate(stage,root,result,post="",info=None,target="live",folder_title=None
     if not entries:
         raise ValueError("No compatible skin was found.")
     old_manifest=manifest(target) if post else {}
-    record=old_manifest.get(post) or []
-    if isinstance(record,dict):
-        record=record.get("folders") or []
-    prior=[p for p in entry_paths(root,record if isinstance(record,list) else []) if p.is_dir()]
+    previous=old_manifest.get(post) or {}
+    record=previous.get("folders",[]) if isinstance(previous,dict) else previous
+    record=record if isinstance(record,list) else []
+    existing_names={p.name for p in entry_paths(root,record) if p.is_dir()}
+    variants=previous.get("variantFolders",{}) if isinstance(previous,dict) else {}
+    variants={key:[name for name in names if isinstance(name,str) and name in existing_names]
+              for key,names in variants.items() if isinstance(names,list)} if isinstance(variants,dict) else {}
+    variant=(info or {}).get("universal_vehicle")
+    selected_record=variants.get(variant,[]) if variant else ([] if variants else record)
+    prior=[p for p in entry_paths(root,selected_record) if p.is_dir()]
     moved=[]; created=[]
     rollback=Path(tempfile.mkdtemp(prefix="previous-",dir=stage)) if prior else None
     try:
@@ -494,9 +656,13 @@ def activate(stage,root,result,post="",info=None,target="live",folder_title=None
             dest=old.unique_folder_path(root,desired)
             p.rename(dest); created.append((p,dest))
         if post:
-            previous=old_manifest.get(post)
             previous=previous if isinstance(previous,dict) else {}
-            old_manifest[post]={**previous, **(info or {}), "folders":[dest.name for _,dest in created]}
+            meta={k:v for k,v in (info or {}).items() if k!="universal_vehicle"}
+            new_names=[dest.name for _,dest in created]
+            if variant:
+                variants[variant]=new_names
+            preserved=[name for name in record if isinstance(name,str) and name in existing_names and name not in selected_record]
+            old_manifest[post]={**previous, **meta, "folders":preserved+new_names, "variantFolders":variants}
             save(manifest_file(target),old_manifest)
     except Exception:
         for source,dest in reversed(created):
@@ -567,13 +733,17 @@ def download(a,req):
                     r.raise_for_status()
                     if "text/html" in r.headers.get("content-type",""):
                         raise ValueError("WT Live returned a page instead of the ZIP.")
-                    total=int(r.headers.get("content-length",0));n=0;last=0
-                    if total>old.MAX_ZIP_SIZE: raise ValueError("Archive exceeds 2 GB.")
+                    length=r.headers.get("content-length","")
+                    total=int(length) if length.isascii() and 0<len(length)<=20 and length.isdigit() else 0
+                    n=0;last=0
+                    if total>PACK_DOWNLOAD_LIMIT: raise ValueError("Download archive exceeds 4 GB.")
+                    if total and total+64*1024**2>shutil.disk_usage(path.parent).free:
+                        raise ValueError("Not enough free space to download this archive.")
                     with path.open("wb") as file:
                         for chunk in r.iter_content(65536):
                             if cancelled.is_set(): raise RuntimeError("Download cancelled.")
                             n+=len(chunk)
-                            if n>old.MAX_ZIP_SIZE: raise ValueError("Archive exceeds 2 GB.")
+                            if n>PACK_DOWNLOAD_LIMIT: raise ValueError("Download archive exceeds 4 GB.")
                             file.write(chunk)
                             if time.monotonic()-last>.12:
                                 send({"id":req,"event":{"stage":"Downloading","received":n,"total":total,"target":target}})
@@ -583,7 +753,7 @@ def download(a,req):
                 raise RuntimeError("Too many redirects.")
             if cancelled.is_set(): raise RuntimeError("Download cancelled.")
             send({"id":req,"event":{"stage":"Installing","received":0,"total":0,"target":target}})
-            check_zip(path)
+            vehicle=str(a.get("vehicle","")).lower()
             with CHANGE:
                 if skins_root(True,target=target)!=dest:
                     raise ValueError("The selected game folder changed during this download. Start it again.")
@@ -592,16 +762,18 @@ def download(a,req):
                     supplied_title=str(a.get("title") or "").strip()[:250]
                     archive_name=PurePosixPath(str(a.get("fileName") or "").replace(chr(92),"/")).stem
                     folder_title=supplied_title or archive_name or "Skin"
-                    res=old.ZipSkinInstaller(stage).install_zip(path,skin_folder_name(folder_title))
+                    res,selected=install_download_archive(path,stage,folder_title,vehicle,cancelled)
                     post=str(a.get("post",""))
                     if not re.fullmatch(r"https://live\.warthunder\.com/post/\d+/[A-Za-z-]+/",post): post=""
                     info={}
                     title=str(a.get("title",""))[:200]
                     thumbnail=str(a.get("thumbnail",""))
-                    vehicle=str(a.get("vehicle","")).lower()
+                    if selected:
+                        info["universal_vehicle"]=vehicle
+                        folder_title=f"{folder_title} - {vehicle}"
                     if title: info["title"]=title
                     if trusted(thumbnail): info["thumbnail"]=thumbnail
-                    if re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,139}",vehicle):info["vehicle"]=vehicle
+                    if not selected and re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,139}",vehicle):info["vehicle"]=vehicle
                     names=activate(stage,dest,res,post,info,target,folder_title)
                     return finish_install(a,dest,target,names,mirror)
     finally:
@@ -680,7 +852,7 @@ def installed_skin_info(path):
     return ("folder",size,newest,sorted(configs,key=lambda p:(str(p).casefold(),str(p)))) if configs else None
 
 
-def installed_vehicle(path, vehicles, configs):
+def installed_vehicle(path, vehicles, configs, cockpit_aircraft=None):
     def identify(asset):
         name=asset.casefold().strip().split("/")[-1].rstrip("*")
         name=Path(name).stem
@@ -701,6 +873,10 @@ def installed_vehicle(path, vehicles, configs):
             assets=re.findall(r'from\s*:\s*t\s*=\s*"([^"]+)"',contents)
         except OSError:
             pass
+        if cockpit_aircraft is not None and any(re.search(r"_cockpit(?:_|\*|$)|_interior_",asset.lower()) for asset in assets):
+            candidate=vehicle_slug(config.stem)
+            if candidate and candidate not in cockpit_aircraft:
+                cockpit_aircraft.append(candidate)
         for asset in [config.name,*assets]:
             match=identify(asset)
             if match:matches[match.slug]=match
@@ -732,8 +908,13 @@ def installed(target):
         kind,size,changed,configs=summary
         item={"id":p.name,"title":p.name if kind=="folder" else p.stem,"kind":kind,"size":size,"changedAt":changed//1_000_000}
         post,info=by_name.get(p.name,("",{}))
-        matches=installed_vehicle(p,vehicles,configs)
-        preferred=vehicles.get(info.get("vehicle",""))
+        cockpit_aircraft=[]
+        matches=installed_vehicle(p,vehicles,configs,cockpit_aircraft if kind=='folder' else None)
+        if cockpit_aircraft:item['cockpitAircraft']=cockpit_aircraft
+        variants=info.get("variantFolders",{})
+        preferred_slug=next((v for v,names in variants.items() if isinstance(names,list) and p.name in names),
+                            info.get("vehicle","")) if isinstance(variants,dict) else info.get("vehicle","")
+        preferred=vehicles.get(preferred_slug)
         if preferred:
             matches=[preferred,*(v for v in matches if v.slug!=preferred.slug)]
         item["vehicles"]=[asdict(v) for v in matches]
@@ -781,6 +962,32 @@ def delete_skins(ids,target):
                 shutil.rmtree(p)
             else:
                 p.unlink()
+        removed={p.name for p in choices}
+        data=manifest(target)
+        changed=False
+        for post,entry in list(data.items()):
+            old_names=entry.get("folders",[]) if isinstance(entry,dict) else entry
+            if not isinstance(old_names,list):
+                continue
+            names=[name for name in old_names if not isinstance(name,str) or name not in removed]
+            if names==old_names:
+                continue
+            changed=True
+            if not names:
+                data.pop(post,None)
+            elif isinstance(entry,dict):
+                variants=entry.get("variantFolders")
+                entry["folders"]=names
+                if isinstance(variants,dict):
+                    entry["variantFolders"]={
+                        v:[name for name in files if isinstance(name,str) and name not in removed]
+                        for v,files in variants.items() if isinstance(files,list)
+                    }
+            else:
+                data[post]=names
+        if changed:
+            try: save(manifest_file(target),data)
+            except OSError: pass
         return len(choices)
 
 def vehicle_symbols():
@@ -797,7 +1004,7 @@ def vehicle_symbols():
 def run(cmd,a,req):
     if cmd=="ping":return {"runtime":"Original Python backend"}
     if cmd=="catalog":return get_catalog(bool(a.get("force")))
-    if cmd=="hangar":return hangar()
+    if cmd=="hangar":return hangar(a.get("checkMatch") is True)
     if cmd=="feed":return feed(a)
     if cmd=="settings":
         with CHANGE:

@@ -2,7 +2,10 @@ import * as T from 'three';
 import {makeEffectUniforms,type PhotoEffects} from './cockpit-effects';
 import {createPhotoDepth,photoProjector,projectionUniforms,projectionVaryings,type PhotoPlacement} from './cockpit-projection';
 export function photoAtlasSize(width:number,height:number,maxSide=4096):[number,number]{
-  const scale=Math.max(width,height)*2<=Math.min(4096,maxSide)?2:1;
+  if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||Math.max(width,height)>8192)throw new Error("Invalid cockpit atlas size.");
+  const longest=Math.max(width,height), limit=Math.min(4096,maxSide);
+  let scale=1;
+  while(longest*scale*2<=limit)scale*=2;
   return [width*scale,height*scale];
 }
 export type ProjectedPatch={x:number;y:number;width:number;height:number;rgba:Uint8Array};

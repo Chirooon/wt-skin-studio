@@ -16,7 +16,7 @@ varying vec3 studioNormal;
 vec4 studioPhotoSample(){
   vec3 p=studioProjected.xyz/studioProjected.w*0.5+0.5;
   vec2 uv=clamp(p.xy,0.0,1.0);
-  vec4 c=applyPhotoEffects(texture2D(studioPhoto,uv),p.xy);
+  vec4 c=applyPhotoEffects(studioPhoto,p.xy);
   if(p.z<0.0||p.z>1.0||abs(dot(studioPosition-studioCenter,studioFacing))>studioThickness||
     dot(normalize(studioNormal),studioFacing)<0.30)return vec4(0.0);
   if(p.z>texture2D(studioDepth,uv).r+studioBias||c.a<0.002)return vec4(0.0);

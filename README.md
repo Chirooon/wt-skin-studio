@@ -10,6 +10,11 @@ A Windows app for finding, installing, and editing War Thunder skins. It can fol
 - Open the **3D cockpit** editor, place a photo on a panel, then save it as a new skin. You can also choose **Edit cockpit** on an installed skin or use **Merge** with a matching exterior. Some aircraft don't have an editable cockpit.
 - Manage both War Thunder builds. **Live game** is the default. Change it in **Settings → Install skins to**, or copy selected skins to the other build without replacing existing folders.
 
+- Click an image in **Installed** to see it larger. Custom cockpit previews use the actual 3D model when the game files support it.
+- **Settings → Performance** lets you pause skin browsing and preview rendering during a match. Vehicle detection stays on.
+
+[See what changed](CHANGELOG.md)
+
 ## Screenshots
 
 ![Browse with the historical filter and a skin preview](docs/workbench.png)

@@ -1,0 +1,17 @@
+#match-mode {
+  box-sizing: border-box;
+  width: min(620px, calc(100vw - 48px));
+  padding: clamp(24px, 5vw, 48px);
+  border: 1px solid #343438;
+  border-radius: 14px;
+  background: #19191b;
+  color: #f5f5f5;
+}
+#match-mode::backdrop { background: #101012; }
+#match-mode h2 { margin: 0 0 12px; font-size: clamp(24px, 4vw, 36px); }
+#match-mode p { margin: 0 0 24px; color: #bbbabe; line-height: 1.5; }
+:root[data-match-paused] body > :not(#match-mode),
+:root[data-match-paused] body > :not(#match-mode) * {
+  animation-play-state: paused !important;
+  transition: none !important;
+}

@@ -213,6 +213,66 @@ class BackendTests(unittest.TestCase):
             self.assertTrue((dest/"Blue Falcons"/"Snowhog"/"skin.blk").is_file())
             self.assertEqual((dest/"Red Falcons"/"Snowhog"/"skin.dds").read_bytes(),b"DDS test fixture")
 
+    def universal_archive(self,unsafe=False):
+        path=self.base/"universal.zip"
+        with zipfile.ZipFile(path,"w",compression=zipfile.ZIP_DEFLATED) as z:
+            blk='replace_tex { from:t="tank_c*" to:t="textures/universal.tga" }'
+            z.writestr("Configs/germ_pzkpfw_vi_ausf_h1.blk",blk)
+            z.writestr("Configs/ussr_t_34_1942.blk",blk)
+            with z.open("textures/universal.tga","w",force_zip64=True) as f:
+                f.write(b"shared camouflage")
+            z.writestr("variants/irrelevant.dds",b"x"*4096)
+            if unsafe:z.writestr("../outside.txt",b"unsafe")
+        return path
+
+    def request_universal(self,path,slug):
+        payload=path.read_bytes()
+        with patch.object(w.requests,"Session") as make_session, patch.object(w,"send"):
+            response=make_session.return_value.__enter__.return_value.get.return_value.__enter__.return_value
+            response.is_redirect=False
+            response.headers={"content-length":str(len(payload))}
+            response.iter_content.side_effect=lambda _:[payload]
+            return w.run("download",{"url":"https://live.warthunder.com/skin.zip",
+                "post":"https://live.warthunder.com/post/123/en/","title":"Universal",
+                "vehicle":slug,"target":"live"},"pack")
+
+    def test_large_universal_pack_extracts_only_selected_vehicle_and_shared_texture(self):
+        path=self.universal_archive()
+        tiger="germ_pzkpfw_vi_ausf_h1"
+        t34="ussr_t_34_1942"
+        root=self.game/"UserSkins"
+        with patch.object(w.old,"MAX_ZIP_SIZE",1024):
+            one=self.request_universal(path,tiger)[0]
+            two=self.request_universal(path,t34)[0]
+            self.assertTrue((root/one/(tiger+".blk")).is_file())
+            self.assertTrue((root/two/(t34+".blk")).is_file())
+            self.assertEqual((root/one/"textures"/"universal.tga").read_bytes(),b"shared camouflage")
+            self.assertFalse(any(root.rglob("irrelevant.dds")))
+            self.assertFalse((root/one/(t34+".blk")).exists())
+            self.request_universal(path,tiger)
+            self.assertTrue((root/two/(t34+".blk")).is_file())
+            post="https://live.warthunder.com/post/123/en/"
+            info=w.manifest("live")[post]
+            self.assertEqual(set(info["variantFolders"]),{tiger,t34})
+            self.assertEqual(len(info["folders"]),2)
+            w.run("delete_skins",{"ids":[two]},"test")
+            self.assertFalse(w.manifest("live")[post]["variantFolders"][t34])
+
+    def test_large_pack_without_selected_match_is_not_installed(self):
+        path=self.universal_archive()
+        with patch.object(w.old,"MAX_ZIP_SIZE",1024):
+            with self.assertRaisesRegex(ValueError,"Pick your vehicle"):
+                self.request_universal(path,"")
+            with self.assertRaisesRegex(ValueError,"no matching BLK"):
+                self.request_universal(path,"unrelated_tank")
+        self.assertEqual(list((self.game/"UserSkins").iterdir()),[])
+
+    def test_large_pack_rejects_traversal_even_in_unselected_entries(self):
+        with patch.object(w.old,"MAX_ZIP_SIZE",1024):
+            with self.assertRaisesRegex(ValueError,"Unsafe archive path"):
+                self.request_universal(self.universal_archive(unsafe=True),"germ_pzkpfw_vi_ausf_h1")
+        self.assertEqual(list((self.game/"UserSkins").iterdir()),[])
+
     def test_creates_userskins_on_start_and_reuses_it(self):
         skins=self.game/"UserSkins"
         self.assertTrue(skins.is_dir())
@@ -408,6 +468,31 @@ class BackendTests(unittest.TestCase):
                 self.assertFalse(any("map_" in call.args[0] for call in get.call_args_list))
         with patch.object(w.requests.Session,"get",side_effect=w.requests.ConnectionError):
             self.assertEqual(w.hangar()["status"],"offline")
+
+    def test_match_mode_reads_map_metadata_without_image_or_objects(self):
+        def reply(data):
+            response=w.requests.Response()
+            response.status_code=200
+            response._content=w.json.dumps(data).encode()
+            return response
+        for valid in (True,False,None):
+            with patch.object(w.requests.Session,"get",side_effect=[reply({"valid":valid}),reply({"valid":True,"type":"f_16a_block_10"})]) as get:
+                result=w.run("hangar",{"checkMatch":True},"test")
+                self.assertEqual(result["inMatch"],valid)
+                self.assertEqual(result["slug"],"f_16a_block_10")
+                self.assertEqual([call.args[0].rsplit("/",1)[1] for call in get.call_args_list],["map_info.json","indicators"])
+
+    def test_match_mode_can_detect_map_while_waiting_to_spawn(self):
+        def reply(data):
+            response=w.requests.Response()
+            response.status_code=200
+            response._content=w.json.dumps(data).encode()
+            return response
+        with patch.object(w.requests.Session,"get",side_effect=[reply({"valid":True}),reply({"valid":False}),reply({"valid":False})]) as get:
+            result=w.hangar(True)
+            self.assertIs(result["inMatch"],True)
+            self.assertIsNone(result["slug"])
+            self.assertEqual(get.call_count,3)
 
     def test_safe_paths_and_official_host(self):
         self.assertEqual(w.safe_entry("Snowhog/skin.dds"),["Snowhog","skin.dds"])

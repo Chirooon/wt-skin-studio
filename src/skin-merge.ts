@@ -1,7 +1,8 @@
 import {invoke} from '@tauri-apps/api/core';
 import {tr} from './i18n';
 import {artUrl} from './vehicle-picker';
-import {cockpitPreview} from './cockpit-thumbnails';
+import {cockpitPreview,copyCockpitPreviews} from './cockpit-thumbnails';
+import {queueCockpitSnapshot} from './cockpit-snapshot-queue';
 import {playSound} from './sound';
 import {openSkinFolder,openSkinFolderIfEnabled} from './skin-folder-preference';
 
@@ -112,7 +113,14 @@ export function setupSkinMerge(onCreated:()=>void, aircraftTitle:(slug:string)=>
     }else{
       const artwork=artUrl(skin.aircraft);
       if(artwork)updateImage(media,artwork,'Aircraft image');
-      if(side==='cockpit')void getPreview(skin.id).then(blob=>{if(blob&&media.isConnected)updateImage(media,blob,'Cockpit preview');});
+      if(side==='cockpit')void getPreview(skin.id).then(blob=>{
+        if(!media.isConnected)return;
+        if(blob){updateImage(media,blob,'3D cockpit preview');return;}
+        if(skin.origin!=='template')queueCockpitSnapshot(media,{id:skin.id,folder:folder(skin),slug:skin.aircraft},shot=>{
+          previews.set(skin.id,Promise.resolve(shot));
+          updateImage(media,shot,'3D cockpit preview');
+        });
+      });
       else if(record?.post && skin.id===selected.exterior)
         void loadPostThumbnail(record.post).then(src=>{if(src&&media.isConnected)updateImage(media,src,'Skin preview');});
     }
@@ -247,6 +255,7 @@ export function setupSkinMerge(onCreated:()=>void, aircraftTitle:(slug:string)=>
     message(tr('Copying textures and combining skin rules…'));sync();
     try{
       const result=await invoke<MergeResult>('merge_cockpit_skin',{cockpitId:source.id,exteriorId:target.id});
+      await copyCockpitPreviews(folder(source),result.name,source.id).catch(()=>{});
       lastFolder=result.name;
       lastCreated=tr('Created in Live UserSkins:')+' '+result.name;
       void openSkinFolderIfEnabled(result.name,'live').catch(error=>onIssue?.(error instanceof Error?error.message:String(error)));

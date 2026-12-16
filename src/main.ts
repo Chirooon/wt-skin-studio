@@ -1,8 +1,10 @@
+import {createMatchGuard,matchPollInterval} from './match-mode';
 import {browseStyle,stylePageHasMatch,styles,type Style} from './skin-style';
 import {autoFeedBatch,autoFeedLimit,createFeedRequestGate,shouldAutoPage} from './feed-paging';
 import {galleryScrollOffset,reconcileGallery,restoreGalleryOffset} from './browse-gallery';
 import './style.css';
 import './ui-feedback.css';
+import './match-mode.css';
 import './release-notes.css';
 import './onboarding.css';
 import './workbench.css';
@@ -10,6 +12,8 @@ import {setupReleaseNotes} from './release-notes';
 import {installOnboarding} from './onboarding';
 import {version as studioVersion} from '../package.json';
 import {setupSkinMerge} from './skin-merge';
+import {cockpitPreview,forgetCockpitPreviews} from './cockpit-thumbnails';
+import {queueCockpitSnapshot} from './cockpit-snapshot-queue';
 import {openSkinFolder,openSkinFolderIfEnabled,opensSavedSkinFolders,setOpensSavedSkinFolders} from './skin-folder-preference';
 import { changeLanguage, language, localizeMarkup, tr, type AppLanguage } from './i18n';
 
@@ -27,9 +31,9 @@ type InstallTarget='live'|'dev';
 type Settings={game:string; skins:string; target:InstallTarget; favorites?:string[]; userskinsError?:string; available?:Record<InstallTarget,boolean>; mirrorEnabled?:boolean};
 type CopyReport={copied:number;skipped:number;failed:number;errors:string[];skipped_loose?:number};
 type InstallResult={names:string[];mirror?:CopyReport & {target:InstallTarget}};
-type Installed={id:string; title:string; kind:string; size:number; changedAt?:number; vehicles:Vehicle[]; post?:string; thumbnail?:string};
+type Installed={id:string; title:string; kind:string; size:number; changedAt?:number; vehicles:Vehicle[]; cockpitAircraft?:string[]; post?:string; thumbnail?:string};
 type Progress={stage:string; received:number; total:number; target:InstallTarget};
-type Hangar={online:boolean;slug?:string|null;source?:'indicators'|'state'|'web'|null;status?:'detected'|'no_vehicle_id'|'waiting'|'offline'};
+type Hangar={online:boolean;inMatch?:boolean|null;slug?:string|null;source?:'indicators'|'state'|'web'|null;status?:'detected'|'no_vehicle_id'|'waiting'|'offline'};
 type Page='browse'|'installed'|'merge'|'favorites'|'settings'|'about';
 const q=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
 const qs=(selector:string)=>document.querySelectorAll<HTMLButtonElement>(selector);
@@ -71,6 +75,10 @@ let vehicles:Vehicle[]=[], catalogOp:Promise<Vehicle[]>|undefined;
 let posts:Post[]=[], selectedPage=-1, generation=0, feedLoading=false, hasMore=false, pbr=false;
 let game:Settings={game:'',skins:'',target:'live'}, hangar:Hangar={online:false}, polling=false;
 let switchingGame=false,exportingCockpit=false;
+let matchGuard=createMatchGuard();
+let matchModeEnabled=true;
+let matchPaused=false, desktopReady=false, desktopExtrasStarted=false;
+let deferredInstalled=false, resumeFromIgnore=false, previousVehicleMissing=0;
 const installTargetPicker=q<HTMLSelectElement>('install-target');
 const installedTargetPicker=q<HTMLSelectElement>('installed-target-picker');
 const targetName=(target:InstallTarget)=>target==='dev'?'Dev Server':'Live game';
@@ -325,9 +333,15 @@ async function poll(manual=false){
   const previous=vehicle?.slug, previousHangar=hangar;
   if(manual)feedState('Checking War Thunder for a vehicle.');
   try {
-    hangar=await api<Hangar>('hangar');
+    hangar=await api<Hangar>('hangar',{checkMatch:matchModeEnabled});
+    const wasPaused=matchPaused||resumeFromIgnore;
+    resumeFromIgnore=false;
+    setMatchPaused(matchModeEnabled&&matchGuard.observe(hangar.inMatch,hangar.online));
+    if(matchPaused)return;
+    const missing=hangar.slug?0:++previousVehicleMissing;
+    if(hangar.slug)previousVehicleMissing=0;
     if(vehicleMode==='auto'){
-      if(hangar.slug&&(manual||!vehicle||previousHangar.slug!==hangar.slug)){
+      if(hangar.slug&&(manual||wasPaused||!vehicle||previousHangar.slug!==hangar.slug)){
         vehicle=undefined;
         try {
           const slug=hangar.slug;
@@ -337,10 +351,12 @@ async function poll(manual=false){
             if(vehicle)rememberVehicle(vehicle);
           }
         } catch(e) {if(manual)error('Vehicle catalog unavailable',e);}
-      }else if(!hangar.slug)vehicle=undefined;
-      if(vehicleMode==='auto'&&(vehicle?.slug!==previous||previousHangar.online!==hangar.online||previousHangar.status!==hangar.status||previousHangar.slug!==hangar.slug||manual))void refreshFeed();
+      }else if(!hangar.slug&&(manual||missing>=3))vehicle=undefined;
+      if(wasPaused||vehicle?.slug!==previous||manual)void refreshFeed();
     }
-    drawVehicle();
+    if(wasPaused&&vehicleMode!=='auto')void refreshFeed();
+    if(wasPaused)resumeDesktopWork();
+    if(wasPaused||manual||vehicle?.slug!==previous||previousHangar.online!==hangar.online||previousHangar.status!==hangar.status||previousHangar.slug!==hangar.slug)drawVehicle();
   }catch(e){if(manual)error('Hangar check failed',e);}
   finally{polling=false;}
 }
@@ -577,7 +593,7 @@ function feedNearEnd(){
   return q('grid').getBoundingClientRect().bottom-sc.getBoundingClientRect().bottom<250;
 }
 function feedCanPage(){
-  return desktop&&view==='browse'&&shouldAutoPage({
+  return desktop&&!matchPaused&&view==='browse'&&shouldAutoPage({
     hasMore,busy:feedLoading,paused:feedAutoPaused,remaining:feedAutoLeft,nearEnd:feedNearEnd(),
     restrictive:restrictiveFeed(),visible:q('grid').childElementCount,
   });
@@ -602,6 +618,7 @@ function resetFeedAuto(){
   feedAutoPaused=false;
 }
 function refreshFeed(){
+  if(matchPaused)return;
   generation++; posts=[]; selectedPage=-1; feedLoading=false; hasMore=false;
   resetFeedAuto();
   feedRequest={slug:vehicle?.slug??'',query:query.value,sort:sort.value};
@@ -616,14 +633,14 @@ function refreshFeed(){
   return getFeed(false);
 }
 async function getFeed(append:boolean,automatic=false){
-  if(feedLoading||(append&&!hasMore))return;
+  if(matchPaused||feedLoading||(append&&!hasMore))return;
   const current=generation;
   const requested=feedRequest;
   const chosenStyle=skinStyle, chosenPbr=pbr;
   const grid=q('grid');
   const more=q<HTMLButtonElement>('more');
   const strict=restrictiveFeed();
-  const valid=()=>current===generation&&(!automatic||view==='browse');
+  const valid=()=>!matchPaused&&current===generation&&(!automatic||view==='browse');
   let page=append?selectedPage+1:0;
   feedLoading=true;
   more.disabled=true;
@@ -842,13 +859,19 @@ function showPreview(dialog:HTMLDialogElement,origin?:HTMLElement){
 
 function enlargeImage(preview:HTMLImageElement){
   if(!preview.naturalWidth)return;
+  showImageSource(preview.currentSrc||preview.src,preview.alt,preview);
+}
+
+let ownedViewerUrl:string|undefined;
+function showImageSource(source:string|Blob,label:string,origin:HTMLElement){
   const viewer=q<HTMLDialogElement>('image-viewer');
+  if(viewer.open||matchPaused)return;
   const art=q<HTMLImageElement>('image-viewer-art');
-  art.width=preview.naturalWidth;
-  art.height=preview.naturalHeight;
-  art.alt=preview.alt;
-  art.src=preview.currentSrc||preview.src;
-  showPreview(viewer,preview);
+  if(ownedViewerUrl)URL.revokeObjectURL(ownedViewerUrl);
+  ownedViewerUrl=typeof source==='string'?undefined:URL.createObjectURL(source);
+  art.alt=label;
+  art.src=ownedViewerUrl??String(source);
+  showPreview(viewer,origin);
 }
 
 type CockpitSelection={folder:string;aircraft:string;name:string;overrides:boolean};
@@ -863,7 +886,7 @@ function isAircraftPost(p:Post){
 }
 
 function aircraftTitle(slug:string){
-  const name=vehicles.find(v=>v.slug===slug)?.name??mergeAircraftNames.get(slug);
+  const name=vehicles.find(v=>v.slug===slug)?.name??mergeAircraftNames.get(slug)??installed.flatMap(item=>item.vehicles).find(v=>v.slug===slug)?.name;
   return name?displayVehicleName(name):slug;
 }
 
@@ -876,9 +899,14 @@ function chooseCockpitBase(choices:CockpitSelection[]):Promise<CockpitSelection|
   modal.append(head,el('p','muted','This download contains more than one aircraft or skin.'));
   const rows=el('div','cockpit-base-rows');
   let chosen:CockpitSelection|undefined;
-  for(const item of choices){
+  for(const [index,item] of choices.entries()){
     const row=btn('',()=>{chosen=item;modal.close();},'ghost cockpit-base-row');
-    row.append(el('strong','',aircraftTitle(item.aircraft)),el('small','muted',item.name));
+    row.append(el('strong','wt-name',aircraftTitle(item.aircraft)),el('small','muted',item.name));
+    if(index===0){
+      const tip=el('span','cockpit-base-recommendation');
+      tip.append(glyph('arrowRight'),el('span','','The first option is usually the right one.'));
+      row.append(tip);
+    }
     rows.append(row);
   }
   modal.append(rows);
@@ -1130,12 +1158,29 @@ function installedArtwork(item:Installed){
   const firstVehicle=item.vehicles[0];
   const fallback=firstVehicle&&firstVehicle.vehicle_type!=='aircraft'?vehicleClassIcon(firstVehicle.vehicle_type,firstVehicle.vehicle_class):glyph('image');
   media.append(fallback);
+  function showZoomable(preview:HTMLImageElement,source:string|Blob,lookup?:()=>Promise<Blob|undefined>){
+    const zoom=btn('',()=>{},'gallery-zoom installed-zoom');
+    const label=tr('Enlarge preview')+': '+item.title;
+    zoom.title=label;
+    zoom.setAttribute('aria-label',label);
+    zoom.append(preview);
+    let waiting=false;
+    zoom.onclick=async()=>{
+      if(waiting)return;
+      waiting=true;
+      try{
+        const larger=lookup?await lookup().catch(()=>undefined):undefined;
+        if(zoom.isConnected)showImageSource(larger??source,preview.alt||item.title,zoom);
+      }finally{waiting=false;}
+    };
+    media.replaceChildren(zoom);
+  }
   function showVehicle(src:string){
     if(!src)return;
     const preview=el('img','installed-render');
     preview.alt='';
     preview.decoding='async';
-    preview.onload=()=>{if(!media.dataset.thumbnail)media.replaceChildren(preview);};
+    preview.onload=()=>{if(!media.dataset.thumbnail)showZoomable(preview,src);};
     preview.src=src;
   }
   if(firstVehicle)showVehicle(artUrl(firstVehicle.slug));
@@ -1155,8 +1200,32 @@ function installedArtwork(item:Installed){
     const preview=el('img','installed-thumbnail');
     preview.alt='';
     preview.decoding='async';
-    preview.onload=()=>{media.dataset.thumbnail='true';media.replaceChildren(preview);};
+    preview.onload=()=>{if(media.dataset.localCockpit)return;media.dataset.thumbnail='true';showZoomable(preview,(known?known.images?.[0]:undefined)||src);};
     preview.src=src;
+  }
+  if(game.target==='live'&&item.kind==='folder'&&(item.cockpitAircraft?.length||/-cockpit-photo(?:-\d+)?$/i.test(item.id)||item.id.startsWith('Cockpit + '))){
+    const showCockpitShot=(blob:Blob)=>{
+      if(!media.isConnected)return;
+      const preview=el('img','installed-local-cockpit');
+      preview.alt=tr('3D cockpit preview');
+      preview.title=preview.alt;
+      preview.decoding='async';
+      const url=URL.createObjectURL(blob);
+      preview.onload=()=>{
+        URL.revokeObjectURL(url);
+        if(!media.isConnected)return;
+        media.dataset.thumbnail='true';
+        media.dataset.localCockpit='true';
+        showZoomable(preview,blob);
+      };
+      preview.onerror=()=>URL.revokeObjectURL(url);
+      preview.src=url;
+    };
+    void cockpitPreview(item.id).catch(()=>undefined).then(blob=>{
+      if(!media.isConnected)return;
+      if(blob)showCockpitShot(blob);
+      else if(desktop)queueCockpitSnapshot(media,{id:item.id,folder:item.id,slug:item.cockpitAircraft?.[0]},showCockpitShot);
+    });
   }
   return media;
 }
@@ -1287,6 +1356,7 @@ function renderInstalled(){
 }
 
 async function refreshInstalled(){
+  if(desktop&&(!desktopReady||matchPaused)){deferredInstalled=true;return;}
   if(!desktop){renderInstalled();return;}
   const generation=++installedLoading;
   try{
@@ -1315,6 +1385,7 @@ async function removeInstalled(ids:string[]){
   rows.forEach(row=>row.classList.add('is-removing'));
   try{
     await api<number>('delete_skins',{ids,target:game.target});
+    if(game.target==='live')void forgetCockpitPreviews(ids).catch(()=>{});
     const detail=q<HTMLDialogElement>('details');
     if(detail.open)detail.close();
     if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
@@ -1598,7 +1669,7 @@ function drawCockpitButton(){
 q('cockpit-editor').onclick=()=>{
   const selected=vehicle;
   if(!desktop||selected?.vehicle_type!=='aircraft')return;
-  void import('./cockpit-editor').then(m=>m.showCockpitEditor(selected.slug,selected.name??selected.slug,undefined,detail=>log(detail,false)))
+  void import('./cockpit-editor').then(m=>m.showCockpitEditor(selected.slug,displayVehicleName(selected.name??selected.slug),undefined,detail=>log(detail,false)))
     .catch(e=>error('Could not open cockpit editor',e));
 };
 q('cockpit-template').onclick=async()=>{
@@ -1622,6 +1693,12 @@ drawVehicle();
 q('import-dir').onclick=()=>void chooseImport();
 const imageViewer=q<HTMLDialogElement>('image-viewer');
 q('image-viewer-close').onclick=()=>imageViewer.close();
+imageViewer.addEventListener('close',()=>{
+  if(imageViewer.open)return;
+  q<HTMLImageElement>('image-viewer-art').removeAttribute('src');
+  if(ownedViewerUrl)URL.revokeObjectURL(ownedViewerUrl);
+  ownedViewerUrl=undefined;
+});
 useBackdropDismiss(imageViewer);
 useBackdropDismiss(q<HTMLDialogElement>('details'));
 const skinDetails=q<HTMLDialogElement>('details');
@@ -1666,24 +1743,74 @@ document.addEventListener('keydown',e=>{
 const onboarding=installOnboarding({navigate:showPage,translate:tr});
 qs('[data-replay-tutorial]').forEach(button=>button.onclick=()=>onboarding.replay());
 text('about-version','Version '+studioVersion);
-setupReleaseNotes({
+const checkReleaseNotes=setupReleaseNotes({
   version:studioVersion,desktop,translate:tr,
   open:(page,tag)=>invoke<void>('open_project_page',{page,tag:tag??null}),
 });
+const matchDialog=q<HTMLDialogElement>('match-mode');
+const matchIgnore=q<HTMLButtonElement>('match-ignore');
+const matchSetting=q<HTMLInputElement>('match-mode-enabled');
+matchModeEnabled=readLocal('pause-during-match',true);
+matchSetting.checked=matchModeEnabled;
+matchSetting.onchange=()=>{
+  matchModeEnabled=matchSetting.checked;
+  persistence('pause-during-match',matchModeEnabled);
+  matchGuard=createMatchGuard();
+  if(!matchModeEnabled&&matchPaused){
+    resumeFromIgnore=true;
+    setMatchPaused(false);
+    resumeDesktopWork();
+  }
+  void poll();
+};
+function setMatchPaused(paused:boolean){
+  if(matchPaused===paused)return;
+  matchPaused=paused;
+  document.documentElement.toggleAttribute('data-match-paused',paused);
+  window.dispatchEvent(new Event('studio-match-mode'));
+  if(paused){
+    generation++;
+    installedLoading++;
+    deferredInstalled=true;
+    feedLoading=false;
+    resetFeedAuto();
+    matchDialog.showModal();
+  }else if(matchDialog.open)matchDialog.close();
+}
+function resumeDesktopWork(){
+  if(!desktopReady||matchPaused)return;
+  if(!desktopExtrasStarted){
+    desktopExtrasStarted=true;
+    void loadVehicleSymbols();
+    checkReleaseNotes();
+    onboarding.maybeStart();
+    if(!vehicle&&vehicleMode==='auto')void refreshFeed();
+  }
+  if(deferredInstalled){deferredInstalled=false;void refreshInstalled();}
+  queueFeedAuto();
+}
+matchDialog.addEventListener('cancel',event=>event.preventDefault());
+matchIgnore.onclick=()=>{
+  matchGuard.ignore();
+  resumeFromIgnore=true;
+  setMatchPaused(false);
+  void poll();
+  resumeDesktopWork();
+};
 if(desktop){
   setupWindowControls();
-  void loadVehicleSymbols();
   void getCurrentWebview().onDragDropEvent(e=>{
     const p=e.payload;
+    if(matchPaused)return;
     q('drop').classList.toggle('drag',p.type==='enter'||p.type==='over');
     if(p.type==='drop')void importPaths(p.paths);
   }).catch(e=>error('Drag and drop unavailable',e));
   lockGameControls(true);
   void api<Settings>('settings').then(applySettings).then(refreshInstalled).catch(e=>error('Could not start backend',e)).finally(()=>lockGameControls(false));
-  void poll();window.setInterval(()=>void poll(),4200);
+  void poll().then(()=>{desktopReady=true;resumeDesktopWork();});
+  window.setInterval(()=>void poll(),matchPollInterval);
 }else{
   text('rail-status','Design preview');
   log('Design preview · backend available in the Windows app');
 }
-void refreshFeed();
-if(desktop)onboarding.maybeStart();
+if(!desktop)void refreshFeed();
