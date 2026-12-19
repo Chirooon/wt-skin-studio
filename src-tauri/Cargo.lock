@@ -4804,7 +4804,7 @@ dependencies = [
 
 [[package]]
 name = "wt-skin-studio"
-version = "4.1.8"
+version = "4.2.0"
 dependencies = [
  "bcn-decode",
  "png",

@@ -1,76 +1,85 @@
 import * as T from 'three';
 import {makeEffectUniforms,type PhotoEffects} from './cockpit-effects';
-import {createPhotoDepth,photoProjector,projectionUniforms,projectionVaryings,type PhotoPlacement} from './cockpit-projection';
+import {createPhotoDepth,photoProjector,projectionUniforms,type PhotoPlacement} from './cockpit-projection';
 
 type PhotoSurface=T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>;
 type PreviewPlacement=PhotoPlacement&{mesh:PhotoSurface};
-type Frame={placement:PreviewPlacement;photo:T.Texture;angle:number;width:number;height:number;effects:PhotoEffects};
+export type PhotoPreviewFrame={key:object;placement:PreviewPlacement;photo:T.Texture;angle:number;width:number;height:number;effects:PhotoEffects};
 
+const globals=/\b(?:studio\w+|photo(?:Opacity|Vignette|Feather|Exposure|Saturation|Frame|Scratches|Wear)|applyPhotoEffects)\b/g;
+const perLayer=projectionUniforms
+  .replace('varying vec4 studioProjected;','uniform mat4 studioProjector;')
+  .replace('varying vec3 studioPosition;','')
+  .replace('varying vec3 studioNormal;','')
+  .replace('vec3 p=studioProjected.xyz','vec4 studioProjected=studioProjector*vec4(studioPosition,1.0);\n  vec3 p=studioProjected.xyz');
+const name=(id:string,i:number)=>id+'_'+i;
+const localName=(id:string,i:number)=>id==='studioPosition'||id==='studioNormal'?id:name(id,i);
+type Coat={original:T.MeshStandardMaterial;material:T.MeshStandardMaterial;count:number;slots:Record<string,T.IUniform>[]};
 export function createPhotoPreview(renderer:T.WebGLRenderer,occluders:T.Mesh[]){
-  let depth:ReturnType<typeof createPhotoDepth>|undefined;
-  let active:PhotoSurface|undefined, original:T.MeshStandardMaterial|undefined, coated:T.MeshStandardMaterial|undefined;
-  let pending:Frame|undefined, lastProjection:T.Matrix4|undefined;
-  const uniforms={
-    ...makeEffectUniforms({opacity:1,vignette:0,feather:0,exposure:0}),
-    studioProjector:{value:new T.Matrix4()},studioDepth:{value:null as T.DepthTexture|null},
-    studioPhoto:{value:null as T.Texture|null},studioCenter:{value:new T.Vector3()},
-    studioFacing:{value:new T.Vector3()},studioThickness:{value:0},studioBias:{value:0},
-  };
-  function reset(){
-    if(active&&original)active.material=original;
-    coated?.dispose();
-    active=undefined;original=undefined;coated=undefined;
-  }
-  function coat(mesh:PhotoSurface){
-    if(active===mesh)return;
-    reset();
-    active=mesh;original=mesh.material;
-    coated=original.clone();
-    coated.customProgramCacheKey=()=> 'studio-cockpit-photo-v4';
-    coated.onBeforeCompile=shader=>{
-      Object.assign(shader.uniforms,uniforms);
-      shader.vertexShader=projectionVaryings+shader.vertexShader.replace('#include <project_vertex>',`
+  const depths=new Map<object,{depth:ReturnType<typeof createPhotoDepth>;view?:T.Matrix4}>();
+  const coats=new Map<PhotoSurface,Coat>();
+  let pending:PhotoPreviewFrame[]|undefined;
+  const clearCoat=(mesh:PhotoSurface,coat:Coat)=>{mesh.material=coat.original;coat.material.dispose();coats.delete(mesh);};
+  function coatMesh(mesh:PhotoSurface,count:number){
+    const stale=coats.get(mesh);
+    if(stale?.count===count)return stale;
+    if(stale)clearCoat(mesh,stale);
+    const original=mesh.material, material=original.clone();
+    const coat:Coat={original,material,count,slots:[]};
+    material.customProgramCacheKey=()=> 'studio-cockpit-project-v1-'+count;
+    material.onBeforeCompile=shader=>{
+      coat.slots.forEach((slot,i)=>Object.entries(slot).forEach(([key,value])=>{shader.uniforms[name(key,i)]=value;}));
+      shader.vertexShader='varying vec3 studioPosition; varying vec3 studioNormal;\n'+shader.vertexShader.replace('#include <project_vertex>',`
         vec4 studioWorld=modelMatrix*vec4(transformed,1.0);
         studioPosition=studioWorld.xyz;
         studioNormal=normalize(mat3(modelMatrix)*objectNormal);
-        studioProjected=studioProjector*studioWorld;
         #include <project_vertex>
       `);
-      shader.fragmentShader=projectionUniforms+shader.fragmentShader.replace('#include <map_fragment>',`
-        #include <map_fragment>
-        vec4 studioOverlay=studioPhotoSample();
-        diffuseColor.rgb=mix(diffuseColor.rgb,studioOverlay.rgb*diffuse,studioOverlay.a);
-      `);
+      const blocks=coat.slots.map((_,i)=>perLayer.replace(globals,id=>localName(id,i))).join('\n');
+      const overlays=coat.slots.map((_,i)=>`vec4 overlay${i}=studioPhotoSample_${i}(); diffuseColor.rgb=mix(diffuseColor.rgb,overlay${i}.rgb*diffuse,overlay${i}.a);`).join('\n');
+      shader.fragmentShader='varying vec3 studioPosition; varying vec3 studioNormal;\n'+blocks+
+        shader.fragmentShader.replace('#include <map_fragment>','#include <map_fragment>\n'+overlays);
     };
-    mesh.material=coated;
+    mesh.material=material;coats.set(mesh,coat);
+    return coat;
   }
   function update(){
     if(!pending)return;
-    const {placement,photo,angle,width,height,effects}=pending;
+    const frames=pending.filter(f=>f.effects.opacity>0);
     pending=undefined;
-    if(effects.opacity<=0){reset();return;}
-    const projection=photoProjector(placement,angle,width,height);
-    if(!depth)depth=createPhotoDepth(renderer,occluders);
-    if(!lastProjection?.equals(projection.view)){
-      depth.render(projection.camera);
-      lastProjection=projection.view;
+    const keys=new Set(frames.map(f=>f.key));
+    for(const [key,state] of depths)if(!keys.has(key)){state.depth.dispose();depths.delete(key);}
+    const groups=new Map<PhotoSurface,Record<string,T.IUniform>[]>();
+    for(const f of frames){
+      const {key,placement,photo,angle,width,height,effects}=f;
+      const projection=photoProjector(placement,angle,width,height);
+      let state=depths.get(key);
+      if(!state){state={depth:createPhotoDepth(renderer,occluders)};depths.set(key,state);}
+      if(!state.view?.equals(projection.view)){state.depth.render(projection.camera);state.view=projection.view;}
+      const group=groups.get(placement.mesh)??[];
+      group.push({...makeEffectUniforms(effects),studioProjector:{value:projection.view},studioDepth:{value:state.depth.texture},
+        studioPhoto:{value:photo},studioCenter:{value:placement.point},studioFacing:{value:projection.normal},
+        studioThickness:{value:projection.thickness/2},studioBias:{value:projection.bias}});
+      groups.set(placement.mesh,group);
     }
-    const next=makeEffectUniforms(effects);
-    for(const key of Object.keys(next) as (keyof typeof next)[])uniforms[key].value=next[key].value;
-    uniforms.studioPhoto.value=photo;uniforms.studioDepth.value=depth.texture;
-    uniforms.studioProjector.value.copy(projection.view);
-    uniforms.studioCenter.value.copy(placement.point);
-    uniforms.studioFacing.value.copy(projection.normal);
-    uniforms.studioThickness.value=projection.thickness/2;
-    uniforms.studioBias.value=projection.bias;
-    coat(placement.mesh);
+    for(const [mesh,coat] of coats)if(!groups.has(mesh))clearCoat(mesh,coat);
+    for(const [mesh,slots] of groups){
+      const coat=coatMesh(mesh,slots.length);
+      slots.forEach((slot,i)=>{
+        const previous=coat.slots[i];
+        if(!previous)coat.slots[i]=slot;
+        else for(const [key,uniform] of Object.entries(slot))previous[key].value=uniform.value;
+      });
+    }
   }
   return {
-    set(placement:PreviewPlacement,photo:T.Texture,angle:number,width:number,height:number,effects:PhotoEffects){
-      pending={placement,photo,angle,width,height,effects};
-    },
+    set(frames:PhotoPreviewFrame[]){pending=frames;},
     update,
-    clear(){pending=undefined;reset();},
-    dispose(){pending=undefined;reset();depth?.dispose();depth=undefined;},
+    dispose(){
+      pending=undefined;
+      for(const [mesh,coat] of coats)clearCoat(mesh,coat);
+      for(const state of depths.values())state.depth.dispose();
+      depths.clear();
+    },
   };
 }

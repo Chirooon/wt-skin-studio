@@ -98,6 +98,40 @@ class BackendTests(unittest.TestCase):
             self.assertEqual(w.run("installed",{"target":"dev"},"test")["manifest"][post],installed)
             self.assertEqual(w.run("installed",{},"test")["manifest"],{})
 
+    def test_browse_cockpit_only_installs_the_finished_skin(self):
+        fixture=self.archive().read_bytes()
+        post="https://live.warthunder.com/post/123/en/"
+        args={"target":"live","url":"https://live.warthunder.com/skin.zip","post":post,"title":"Test","cockpit_stage":True}
+        live=self.game/"UserSkins"
+        original=live/"Existing"
+        original.mkdir()
+        (original/"keep.txt").write_text("original")
+        with patch.object(w.requests,"Session") as make_session, patch.object(w,"send"):
+            response=make_session.return_value.__enter__.return_value.get.return_value.__enter__.return_value
+            response.is_redirect=False
+            response.headers={"content-length":str(len(fixture))}
+            response.iter_content.side_effect=lambda _:iter([fixture])
+            cancelled=w.run("download",args,"cancelled")
+            stage=self.game/cancelled["stage"]
+            self.assertTrue(stage.is_dir())
+            self.assertTrue((self.game/cancelled["names"][0]).is_dir())
+            self.assertEqual(list(live.iterdir()),[original])
+            self.assertNotIn(post,w.manifest("live"))
+            self.assertTrue(w.run("finish_cockpit_stage",{"stage":stage.name},"cancel"))
+            self.assertFalse(stage.exists())
+            self.assertEqual(list(live.iterdir()),[original])
+            staged=w.run("download",args,"browse-edit")
+            finished=live/"Cockpit + Test"
+            finished.mkdir()
+            w.run("finish_cockpit_stage",{"stage":staged["stage"],"saved":finished.name},"committed")
+            self.assertEqual(set(live.iterdir()),{original,finished})
+            self.assertFalse((self.game/staged["stage"]).exists())
+            self.assertEqual(w.manifest("live")[post]["folders"],[finished.name])
+            normal=w.run("download",{**args,"cockpit_stage":False},"ordinary")
+            self.assertTrue((live/normal[0]).is_dir())
+            self.assertTrue(finished.is_dir())
+            self.assertEqual((original/"keep.txt").read_text(),"original")
+
     def test_bulk_copy_from_both_directions_preserves_existing_and_status(self):
         def skin(root,name,payload):
             p=root/name

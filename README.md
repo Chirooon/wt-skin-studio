@@ -1,19 +1,24 @@
 # WT Skin Studio
 
-A Windows app for finding, installing, and editing War Thunder skins. It can follow the vehicle selected in your hangar, so you don't have to search for it every time.
+A Windows app for finding, installing, and editing War Thunder skins. It can follow the vehicle selected in your hangar so you don't have to search for it every time.
 
-**[Download the Windows installer](../../releases/latest)**
+**[Download the Windows installer](../../releases/latest)** · [See what changed](CHANGELOG.md)
+
+## 3D cockpit loading comparison
+
+[![Watch the Tornado cockpit loading comparison](docs/cockpit-loading-comparison.jpg)](https://github.com/Chirooon/wt-skin-studio/releases/download/v4.2.0/cockpit-loading-comparison.mp4)
+
+[Watch the side-by-side video in English](https://github.com/Chirooon/wt-skin-studio/releases/download/v4.2.0/cockpit-loading-comparison.mp4). In this Tornado IDS MFG test, the first open went from **27.4 to 17.1 seconds**, and reopening went from **3.9 to 2.5 seconds**. The video shows the original 4.1.12 and 4.1.13 test builds. The faster loader is included in 4.2.0.
+
+Timings are from one PC and one aircraft. Neither run was in a match. War Thunder was connected in the hangar for the first build and disconnected for the second.
 
 ## What you can do
 
-- Browse WT Live, preview skins and install them straight to UserSkins. Filter for historical or anime skins.
-- Open the **3D cockpit** editor, place a photo on a panel, then save it as a new skin. You can also choose **Edit cockpit** on an installed skin or use **Merge** with a matching exterior. Some aircraft don't have an editable cockpit.
-- Manage both War Thunder builds. **Live game** is the default. Change it in **Settings → Install skins to**, or copy selected skins to the other build without replacing existing folders.
-
-- Click an image in **Installed** to see it larger. Custom cockpit previews use the actual 3D model when the game files support it.
-- **Settings → Performance** lets you pause skin browsing and preview rendering during a match. Vehicle detection stays on.
-
-[See what changed](CHANGELOG.md)
+- Browse WT Live, preview skins, and install them straight to UserSkins. Filter for historical or anime skins.
+- Open the **3D cockpit** editor and put up to four photos on real cockpit panels. Edit a skin directly or use **Merge** with a matching exterior. Not every aircraft has an editable cockpit.
+- Click a skin image in **Installed** to see it larger. Supported cockpit skins can show a screenshot from the 3D editor.
+- Install to War Thunder Live or Dev, or copy skins between them without replacing existing folders. Live is the default.
+- In **Settings → Performance**, pause browsing and previews while in a match. Vehicle detection stays on.
 
 ## Screenshots
 

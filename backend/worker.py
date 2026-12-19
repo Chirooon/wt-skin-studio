@@ -9,6 +9,7 @@ import requests
 import legacy_core as old
 from skin_copy import copy_skin_folder, copy_skin_folders
 from skin_names import skin_folder_name
+from vehicle_update import UPDATE_NAME, VEHICLES
 
 STATE=Path(os.environ.get("LOCALAPPDATA") or Path.home())/"com.wtskinstudio.desktop"
 LEGACY=old.settings_dir()
@@ -18,6 +19,7 @@ CHANGE=threading.RLock()
 CATALOG=threading.Lock()
 CANCEL_LOCK=threading.Lock()
 CANCEL={}
+COCKPIT_STAGES={}
 tls=threading.local()
 catalog=old.VehicleCatalog()
 
@@ -400,20 +402,38 @@ def hangar(check_match=False):
     status="no_vehicle_id" if flight_data else "waiting" if online else "offline"
     return {"online":online or in_match is not None,"slug":None,"source":None,"status":status,"inMatch":in_match}
 
+def catalog_with_update(entries):
+    vehicles={x.slug.lower():x for x in entries}
+    for slug,(name,country,branch,role) in VEHICLES.items():
+        vehicles.setdefault(slug,old.VehicleCatalogEntry(slug,name,country,branch,role))
+    return vehicles
+
 def get_catalog(force=False):
     with CATALOG:
+        stale=None
         if force:
-            old_cache=catalog._cache_path()
-            if old_cache.exists() and old_cache.parent==STATE:
-                old_cache.unlink()
-            catalog._vehicles={}
-            catalog.loaded=False
+            fresh=catalog._fetch()
+            if fresh is None:
+                raise RuntimeError("WT Live vehicle catalog unavailable. Saved data was kept.")
+            candidate=old.VehicleCatalog()
+            candidate._build(fresh)
+            if not candidate.all_vehicles():
+                raise RuntimeError("WT Live returned an empty catalog. Saved data was kept.")
+            catalog._vehicles=candidate._vehicles
+            catalog.loaded=True
+            save(catalog._cache_path().name,fresh)
         if not catalog.loaded:
+            stale=read(catalog._cache_path(),{})
             catalog.load()
-        vehicles=catalog.all_vehicles()
-        if not vehicles:
-            raise RuntimeError("WT Live vehicle catalog unavailable. Try again.")
-        return [asdict(x) for x in vehicles]
+            if not catalog.loaded and isinstance(stale,dict) and stale:
+                catalog._build(stale)
+                catalog.loaded=bool(catalog.all_vehicles())
+        official={x.slug.lower() for x in catalog.all_vehicles()}
+        vehicles=catalog_with_update(catalog.all_vehicles())
+        return [
+            {**asdict(x),**({"game_update":UPDATE_NAME,"live_indexed":slug in official} if slug in VEHICLES else {})}
+            for slug,x in vehicles.items()
+        ]
 
 def serialize_post(p):
     data={k:v for k,v in vars(p).items() if k!="raw_data"}
@@ -433,6 +453,8 @@ def feed(a):
         v=next((x for x in get_catalog() if x["slug"]==slug),None)
         if not v:
             raise RuntimeError("WT Live does not recognize this vehicle. Pick it from the catalog.")
+        if not v.get("live_indexed",True):
+            return {"posts":[],"hasMore":False,"awaitingLive":True}
         vehicle=old.VehicleInfo(raw_id=slug,country=v["country"],vehicle_type=v["vehicle_type"],vehicle_class=v["vehicle_class"],is_known=True)
     page=max(0,min(1000,int(a.get("page",0))))
     sort=a.get("sort","created")
@@ -643,6 +665,9 @@ def activate(stage,root,result,post="",info=None,target="live",folder_title=None
               for key,names in variants.items() if isinstance(names,list)} if isinstance(variants,dict) else {}
     variant=(info or {}).get("universal_vehicle")
     selected_record=variants.get(variant,[]) if variant else ([] if variants else record)
+    edited=previous.get("editedFolders",[]) if isinstance(previous,dict) else []
+    if isinstance(edited,list):
+        selected_record=[name for name in selected_record if name not in edited]
     prior=[p for p in entry_paths(root,selected_record) if p.is_dir()]
     moved=[]; created=[]
     rollback=Path(tempfile.mkdtemp(prefix="previous-",dir=stage)) if prior else None
@@ -671,6 +696,56 @@ def activate(stage,root,result,post="",info=None,target="live",folder_title=None
             b.rename(p)
         raise
     return [dest.name for _,dest in created]
+
+def stage_cockpit_skin(stage,result,dest,post,info,folder_title):
+    if not result.success:
+        raise ValueError(result.message)
+    entries=[p for p in entry_paths(stage,result.installed_folders) if p.is_dir()]
+    if not entries:
+        raise ValueError("No compatible skin was found.")
+    temp=tempfile.TemporaryDirectory(prefix=".wtstudio-cockpit-",dir=dest.parent)
+    try:
+        root=Path(temp.name)
+        names=[]
+        for index,p in enumerate(entries,1):
+            name=skin_folder_name(folder_title,p.name,index if len(entries)>1 else None)
+            moved=old.unique_folder_path(root,name)
+            p.rename(moved)
+            names.append(moved.name)
+        COCKPIT_STAGES[root.name]=(temp,dest,post,info)
+        return {"stage":root.name,"names":[root.name+"/"+name for name in names]}
+    except Exception:
+        temp.cleanup()
+        raise
+
+def finish_cockpit_stage(a):
+    with CHANGE:
+        stage=COCKPIT_STAGES.pop(str(a.get("stage","")),None)
+        if stage is None:
+            return False
+        temp,dest,post,info=stage
+        try:
+            name=a.get("saved")
+            if not name or not post or skins_root(target="live")!=dest:
+                return True
+            matches=entry_paths(dest,[name])
+            if not matches or not matches[0].is_dir() or not name.startswith("Cockpit + "):
+                raise ValueError("The saved cockpit skin could not be found.")
+            data=manifest("live")
+            previous=data.get(post) or {}
+            folders=previous.get("folders",[]) if isinstance(previous,dict) else previous
+            folders=[p.name for p in entry_paths(dest,folders if isinstance(folders,list) else []) if p.is_dir()]
+            if name not in folders:
+                folders.append(name)
+            edited=previous.get("editedFolders",[]) if isinstance(previous,dict) else []
+            edited=[item for item in edited if item in folders] if isinstance(edited,list) else []
+            if name not in edited:
+                edited.append(name)
+            data[post]={**(previous if isinstance(previous,dict) else {}),**info,"folders":folders,"editedFolders":edited}
+            save(manifest_file("live"),data)
+            return True
+        finally:
+            temp.cleanup()
 
 def import_paths(a,req):
     target=install_target(a)
@@ -717,9 +792,12 @@ def download(a,req):
     if not trusted(url):
         raise ValueError("This download is not on an official WT Live host.")
     target=install_target(a)
+    staged=a.get("cockpit_stage") is True
+    if staged and target!="live":
+        raise ValueError("Cockpit editing requires the Live game.")
     with CHANGE:
         dest=skins_root(True,target=target)
-        mirror=mirror_snapshot(dest,target)
+        mirror=None if staged else mirror_snapshot(dest,target)
     with CANCEL_LOCK:
         cancelled=CANCEL.setdefault(req,threading.Event())
     try:
@@ -752,7 +830,7 @@ def download(a,req):
             else:
                 raise RuntimeError("Too many redirects.")
             if cancelled.is_set(): raise RuntimeError("Download cancelled.")
-            send({"id":req,"event":{"stage":"Installing","received":0,"total":0,"target":target}})
+            send({"id":req,"event":{"stage":"Preparing cockpit" if staged else "Installing","received":0,"total":0,"target":target}})
             vehicle=str(a.get("vehicle","")).lower()
             with CHANGE:
                 if skins_root(True,target=target)!=dest:
@@ -774,6 +852,9 @@ def download(a,req):
                     if title: info["title"]=title
                     if trusted(thumbnail): info["thumbnail"]=thumbnail
                     if not selected and re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,139}",vehicle):info["vehicle"]=vehicle
+                    if staged:
+                        if cancelled.is_set(): raise RuntimeError("Download cancelled.")
+                        return stage_cockpit_skin(stage,res,dest,post,{k:v for k,v in info.items() if k!="universal_vehicle"},folder_title)
                     names=activate(stage,dest,res,post,info,target,folder_title)
                     return finish_install(a,dest,target,names,mirror)
     finally:
@@ -790,7 +871,7 @@ def installed_catalog():
             if isinstance(cached,dict) and cached:
                 local._build(cached)
             entries=local.all_vehicles()
-    return {entry.slug.lower():entry for entry in entries}
+    return catalog_with_update(entries)
 
 _SKIN_CHANGE_SUFFIXES={".blk",".dds",".tga",".png",".jpg",".jpeg",".bmp",".ktx",".ktx2",".webp"}
 
@@ -1059,6 +1140,7 @@ def run(cmd,a,req):
         return delete_skins(list(dict.fromkeys(ids)),install_target(a))
     if cmd=="import":return import_paths(a,req)
     if cmd=="download":return download(a,req)
+    if cmd=="finish_cockpit_stage":return finish_cockpit_stage(a)
     if cmd=="cancel":
         with CANCEL_LOCK:
             event=CANCEL.get(a.get("id"))

@@ -7,7 +7,7 @@ const {code}=await transform(raw,{loader:'ts',format:'esm'});
 const {normalizeReleaseNotes,since4010,releaseDay,displayReleaseDay}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
 
 test('small local updates are bundled into one dated entry',()=>{
-  assert.deepEqual(since4010.map(n=>n.tag),['v4.1.8','v4.1.0']);
+  assert.deepEqual(since4010.map(n=>n.tag),['v4.2.0','v4.1.8','v4.1.0']);
   assert.ok(since4010.every(n=>n.lines.length>=1&&releaseDay(n.date)===n.date));
 });
 test('release dates keep the published calendar day and never show a clock',()=>{

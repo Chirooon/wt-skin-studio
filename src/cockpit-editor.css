@@ -53,3 +53,9 @@
 .ce-frame-select{display:grid;grid-template-columns:1fr minmax(0,1.1fr);align-items:center;gap:8px;margin-top:3px;font-size:.83rem}
 .ce-frame-select select{width:100%;min-width:0;padding:5px 7px;background:var(--well);color:var(--ink);border:1px solid var(--line);border-radius:5px;font:inherit}
 .ce-frame-select select:disabled{opacity:.5}
+.ce-photo-list{display:grid;list-style:none;padding:0;margin:0;gap:4px;min-width:0}
+.ce-photo-list[hidden]{display:none}
+.ce-photo-list li{min-width:0}
+.ce-tools .ce-photo-item{width:100%;display:block;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-height:31px;padding:4px 8px;font-size:.81rem}
+.ce-tools .ce-photo-item[aria-pressed=true]{background:var(--soft);border-color:var(--highlight)}
+.ce-project-note{color:var(--muted);font-size:.73rem;line-height:1.45}

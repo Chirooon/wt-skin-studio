@@ -639,3 +639,24 @@ progress { display: block; width: 100%; height: 6px; accent-color: var(--highlig
 .cockpit-base-recommendation{display:inline-flex;align-items:center;gap:6px;margin-top:3px;color:var(--muted);font-size:11px;font-weight:450}
 .cockpit-base-recommendation .icon{width:13px;height:13px;flex:none}
 .installed-actions{flex-wrap:wrap;justify-content:flex-end}
+
+.cockpit-mode-choice{display:grid;grid-template-columns:20px minmax(0,1fr);align-items:center;text-align:left;gap:12px;width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:7px;white-space:normal}
+.cockpit-mode-choice .icon{width:18px;height:18px}
+.cockpit-mode-copy{display:grid;gap:4px;line-height:1.35}
+.cockpit-mode-picker .cockpit-mode-note{margin:12px 0 0;font-size:12px}
+
+.image-viewer-cockpit-inset {
+  position: absolute;
+  bottom: 10px;
+  right: 10px;
+  width: min(112px, 26%);
+  max-height: 36%;
+  aspect-ratio: 4 / 3;
+  object-fit: contain;
+  box-sizing: border-box;
+  padding: 3px;
+  border: 1px solid #ffffff3b;
+  border-radius: 6px;
+  background: #101318e8;
+  pointer-events: none;
+}

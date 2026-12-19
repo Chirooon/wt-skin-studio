@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {makeEffectUniforms,type PhotoEffects} from './cockpit-effects';
+import {restorePhotoAcutance} from './cockpit-detail';
 import {createPhotoDepth,photoProjector,projectionUniforms,projectionVaryings,type PhotoPlacement} from './cockpit-projection';
 export function photoAtlasSize(width:number,height:number,maxSide=4096):[number,number]{
   if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||Math.max(width,height)>8192)throw new Error("Invalid cockpit atlas size.");
@@ -87,6 +88,7 @@ export function bakePatch(renderer:T.WebGLRenderer,occluders:T.Mesh[],selection:
       const p=((y+y0)*texWidth+x0)*4;
       patch.set(rgba.subarray(p,p+w*4),y*w*4);
     }
+    restorePhotoAcutance(patch,w,h,effects.opacity);
     return {x:x0,y:y0,width:w,height:h,rgba:patch};
   }finally{
     renderer.setRenderTarget(previous);renderer.setClearColor(color,alpha);renderer.autoClear=auto;

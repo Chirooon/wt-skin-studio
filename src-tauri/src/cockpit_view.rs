@@ -1,7 +1,7 @@
 //! Load the Live client's actual cockpit mesh, UVs and stock materials.
 use crate::cockpit::{valid_slug, model_alias, read_description, list_packs, texture_name};
 use serde_json::{json, Value};
-use std::{collections::{HashMap, HashSet}, fs, path::{Path, PathBuf}, sync::Arc};
+use std::{collections::{HashMap, HashSet, VecDeque}, fs, io::{Read, Seek, Write}, path::{Path, PathBuf}, sync::{Arc, Mutex}, time::SystemTime};
 use wt_formats::{dynmodel::DynModel, dxp::DxpPack, grp::{GrpPack, class_id}};
 use wt_unpack::{blk::{self, Value as BValue}, vehicle::{self, TextureIndex}};
 
@@ -13,6 +13,68 @@ const DIRS: [&str; 4] = [
     "patch/content/base/res",
     "content/base/res",
 ];
+
+const CACHE_BUDGET: usize = 96 * 1024 * 1024;
+type AssetStamp = Option<(u64, SystemTime)>;
+
+struct CachedPreview {
+    game: PathBuf,
+    aircraft: String,
+    sources: Vec<(PathBuf, AssetStamp)>,
+    file: fs::File,
+    len: usize,
+}
+
+static PREVIEWS: Mutex<VecDeque<CachedPreview>> = Mutex::new(VecDeque::new());
+static PREVIEW_ENCODING: Mutex<()> = Mutex::new(());
+
+fn asset_stamp(path: &Path) -> AssetStamp {
+    let m = fs::symlink_metadata(path).ok()?;
+    if !m.is_file() { return None; }
+    Some((m.len(), m.modified().ok()?))
+}
+
+fn source_stamps(game: &Path) -> Vec<(PathBuf, AssetStamp)> {
+    let mut sources: Vec<_> = ["warthunder.yup", "win64/aces.exe", "patch/aces.vromfs.bin", "aces.vromfs.bin"]
+        .map(|p| game.join(p)).into_iter()
+        .chain(DIRS.map(|d| game.join(d).join("dynModelDesc.bin")))
+        .collect();
+    sources.sort_unstable();
+    sources.dedup();
+    sources.into_iter().map(|p| {
+        let stamp = asset_stamp(&p);
+        (p, stamp)
+    }).collect()
+}
+
+fn current_sources(sources: &[(PathBuf, AssetStamp)]) -> bool {
+    sources.iter().all(|(p, stamp)| asset_stamp(p) == *stamp)
+}
+
+fn cached_preview(game: &Path, id: &str) -> Option<Vec<u8>> {
+    let mut entries = PREVIEWS.lock().ok()?;
+    let index = entries.iter().position(|e| e.game == game && e.aircraft == id)?;
+    let mut entry = entries.remove(index)?;
+    if !current_sources(&entry.sources) { return None; }
+    let mut bytes = vec![0; entry.len];
+    entry.file.rewind().ok()?;
+    entry.file.read_exact(&mut bytes).ok()?;
+    entries.push_back(entry);
+    Some(bytes)
+}
+
+fn remember_preview(game: &Path, id: &str, sources: Vec<(PathBuf, AssetStamp)>, bytes: &[u8]) {
+    if bytes.len() > CACHE_BUDGET || !current_sources(&sources) { return; }
+    let mut file = match tempfile::tempfile() { Ok(file) => file, Err(_) => return };
+    if file.write_all(bytes).is_err() { return; }
+    let Ok(mut entries) = PREVIEWS.lock() else { return };
+    entries.retain(|e| e.game != game || e.aircraft != id);
+    while entries.len() >= 4 ||
+        entries.iter().map(|e| e.len).sum::<usize>() + bytes.len() > CACHE_BUDGET {
+        entries.pop_front();
+    }
+    entries.push_back(CachedPreview { game: game.to_owned(), aircraft: id.to_owned(), sources, file, len: bytes.len() });
+}
 
 fn leaf(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|m| !m.file_type().is_symlink() && m.is_file())
@@ -139,13 +201,147 @@ fn glb(doc_path: &Path, stocks: &[Option<String>], sources: &[Option<String>], m
     Ok(file)
 }
 
+fn encode_preview_image(image: &vehicle::Image) -> std::result::Result<Vec<u8>, png::EncodingError> {
+    let mut bytes = Vec::new();
+    let mut encoder = png::Encoder::new(&mut bytes, image.width, image.height);
+    encoder.set_color(png::ColorType::Rgba);
+    let mut writer = encoder.write_header()?;
+    writer.write_image_data(&image.rgba)?;
+    writer.finish()?;
+    Ok(bytes)
+}
+
+fn direct_glb(v: &vehicle::Vehicle, stocks: &[Option<String>], model: &str) -> Result<Option<Vec<u8>>> {
+    use vehicle::{Alpha,Image};
+    let mut bin = Vec::new();
+    let mut views = Vec::new();
+    let mut accessors = Vec::new();
+    let mut primitives = Vec::new();
+    {
+        let mut push = |data: Vec<u8>, target| {
+            bin.resize(bin.len().next_multiple_of(4),0);
+            views.push(json!({"buffer":0,"byteOffset":bin.len(),"byteLength":data.len(),"target":target}));
+            bin.extend(data);
+            views.len()-1
+        };
+        for m in &v.meshes {
+            let (mut lo,mut hi)=([f32::MAX;3],[f32::MIN;3]);
+            for p in &m.positions {
+                for k in 0..3 {
+                    lo[k]=lo[k].min(p[k]);
+                    hi[k]=hi[k].max(p[k]);
+                }
+            }
+            let floats=|values: &[[f32;3]]| values.iter().flatten().flat_map(|f| f.to_le_bytes()).collect();
+            let position=push(floats(&m.positions),34962);
+            let normal=push(floats(&m.normals),34962);
+            let uv=push(m.uvs.iter().flatten().flat_map(|f| f.to_le_bytes()).collect(),34962);
+            let indices=push(m.indices.iter().flat_map(|i| i.to_le_bytes()).collect(),34963);
+            let start=accessors.len();
+            let count=m.positions.len();
+            accessors.extend([
+                json!({"bufferView":position,"componentType":5126,"count":count,"type":"VEC3","min":lo,"max":hi}),
+                json!({"bufferView":normal,"componentType":5126,"count":count,"type":"VEC3"}),
+                json!({"bufferView":uv,"componentType":5126,"count":count,"type":"VEC2"}),
+                json!({"bufferView":indices,"componentType":5125,"count":m.indices.len(),"type":"SCALAR"}),
+            ]);
+            primitives.push(json!({"attributes":{"POSITION":start,"NORMAL":start+1,"TEXCOORD_0":start+2},"indices":start+3,"material":m.material}));
+        }
+    }
+    let mut images: Vec<(String,&Image)> = Vec::new();
+    fn image_index<'a>(images: &mut Vec<(String,&'a Image)>, name:String, image:&'a Image) -> Result<usize>{
+        if !name_ok(&name) {return Err("Invalid model asset name".into());}
+        if let Some(i)=images.iter().position(|(existing,_)| *existing==name) {return Ok(i);}
+        images.push((name,image));
+        Ok(images.len()-1)
+    }
+    let mut materials = Vec::new();
+    for (m,stock) in v.materials.iter().zip(stocks) {
+        let mut pbr=json!({"metallicFactor":0.0,"roughnessFactor":0.85});
+        let mut mat=json!({"name":m.name,"doubleSided":m.double_sided});
+        let mut extras=json!({"cockpitTexture":stock,"stockSource":m.color_key});
+        if let (Some(image),Some(name))=(&m.color,&m.color_key){
+            let i=image_index(&mut images,format!("{name}.png"),image)?;
+            pbr["baseColorTexture"]=json!({"index":i});
+            extras["stockWidth"]=json!(images[i].1.width);
+            extras["stockHeight"]=json!(images[i].1.height);
+        }
+        if let (Some(mr),Some(n),Some(name))=(&m.metal_rough,&m.normal,&m.pbr_key){
+            pbr["metallicRoughnessTexture"]=json!({"index":image_index(&mut images,format!("{name}_metal_rough.png"),mr)?});
+            pbr["metallicFactor"]=json!(1.0);
+            pbr["roughnessFactor"]=json!(1.0);
+            mat["normalTexture"]=json!({"index":image_index(&mut images,format!("{name}_normal.png"),n)?});
+        }
+        mat["pbrMetallicRoughness"]=pbr;
+        match m.alpha {
+            Alpha::Opaque=>{},
+            Alpha::Mask(cutoff)=>{mat["alphaMode"]=json!("MASK");mat["alphaCutoff"]=json!(cutoff);},
+            Alpha::Blend=>{mat["alphaMode"]=json!("BLEND");},
+        }
+        mat["extras"]=extras;
+        materials.push(mat);
+    }
+    let cap=120usize*1024*1024;
+    if bin.len()>cap || images.iter().map(|(name,_)|name.to_ascii_lowercase()).collect::<HashSet<_>>().len()!=images.len() {
+        return Ok(None);
+    }
+    let mut predicted=bin.len();
+    let _encoding=PREVIEW_ENCODING.lock().unwrap_or_else(|e|e.into_inner());
+    let lanes=std::thread::available_parallelism().map_or(1,|n|n.get().min(3));
+    let mut pngs=Vec::with_capacity(images.len());
+    for block in images.chunks(lanes) {
+        let files=std::thread::scope(|scope| {
+            let (first,others)=block.split_first().expect("nonempty image group");
+            let workers=others.iter().map(|(_,image)|scope.spawn(move ||encode_preview_image(image))).collect::<Vec<_>>();
+            let mut out=Vec::with_capacity(block.len());
+            out.push(encode_preview_image(first.1)?);
+            for job in workers {out.push(job.join().map_err(|_|"Could not encode cockpit texture")??);}
+            Ok::<_,Box<dyn std::error::Error>>(out)
+        })?;
+        for bytes in files {
+            if bytes.len()>96*1024*1024 {return Err("Model asset too large".into());}
+            predicted=predicted.saturating_add(bytes.len()).saturating_add(4);
+            if predicted>cap {return Ok(None);}
+            bin.resize(bin.len().next_multiple_of(4),0);
+            pngs.push(json!({"bufferView":views.len(),"mimeType":"image/png"}));
+            views.push(json!({"buffer":0,"byteOffset":bin.len(),"byteLength":bytes.len()}));
+            bin.extend(bytes);
+        }
+    }
+    let textures=(0..images.len()).map(|i|json!({"source":i,"sampler":0})).collect::<Vec<_>>();
+    let doc=json!({
+        "asset":{"version":"2.0","generator":"wt-unpack"},"scene":0,
+        "scenes":[{"nodes":[0],"extras":{"stockCockpit":model}}],
+        "nodes":[{"name":model,"mesh":0}],"meshes":[{"name":model,"primitives":primitives}],
+        "materials":materials,"textures":textures,"images":pngs,
+        "samplers":[{"wrapS":10497,"wrapT":10497}],"accessors":accessors,
+        "bufferViews":views,"buffers":[{"byteLength":bin.len()}],
+    });
+    let mut metadata=serde_json::to_vec(&doc)?;
+    metadata.resize(metadata.len().next_multiple_of(4),b' ');
+    bin.resize(bin.len().next_multiple_of(4),0);
+    let mut bytes=Vec::with_capacity(28+metadata.len()+bin.len());
+    bytes.extend(b"glTF");
+    for n in [2,(28+metadata.len()+bin.len()) as u32,metadata.len() as u32,0x4e4f534a] {
+        bytes.extend(n.to_le_bytes());
+    }
+    bytes.extend(metadata);
+    bytes.extend((bin.len() as u32).to_le_bytes());
+    bytes.extend(b"BIN\0");
+    bytes.extend(bin);
+    Ok(Some(bytes))
+}
+
 pub fn preview(game: &Path, id: &str) -> Result<Vec<u8>> {
     if !valid_slug(id) { return Err("Select an aircraft first.".into()); }
     let game = game.canonicalize()?;
-    let mut stems = vec![id.to_string(), id.replace('-', "_")];
-    if let Some(model) = model_alias(&game, id) { stems.push(model); }
-    stems.dedup();
-
+    if let Some(bytes) = cached_preview(&game, id) { return Ok(bytes); }
+    let mut sources = source_stamps(&game);
+    let base_stems = [id.to_owned(), id.replace('-', "_")];
+    let direct_stems = &base_stems[..if base_stems[0] == base_stems[1] { 1 } else { 2 }];
+    let alias = model_alias(&game, id);
+    let mut stems = direct_stems.to_vec();
+    if let Some(s) = alias.as_ref().filter(|s| !stems.contains(s)) { stems.push(s.clone()); }
     let mut descs = Vec::new();
     for dir in DIRS {
         let file = game.join(dir).join("dynModelDesc.bin");
@@ -207,7 +403,22 @@ pub fn preview(game: &Path, id: &str) -> Result<Vec<u8>> {
     let (pack, model, raw, desc) = selected.ok_or(
         "No verified 3D cockpit is available for this aircraft from the Live installation. The existing Cockpit template button can still check for a stock DDS."
     )?;
-    let paintable: HashSet<_> = crate::cockpit::resolved_names(&game,id).into_iter().collect();
+    let names = |root: &blk::Block, stem: &str| {
+        let key = format!("{stem}_cockpit");
+        let names = crate::cockpit::material_body_names(root.blocks.iter().find(|b| b.name == key)?);
+        (!names.is_empty()).then_some(names)
+    };
+    let eligible = || descs.iter().filter(|(raw, _)| raw.len() <= 32 * 1024 * 1024);
+    let paintable: HashSet<_> = eligible()
+        .find_map(|(_, root)| direct_stems.iter().find_map(|stem| names(root, stem)))
+        .or_else(|| {
+            let alias = alias.as_ref()?;
+            eligible().find_map(|(_, root)| names(root, alias))
+        })
+        .unwrap_or_else(|| direct_stems.iter().flat_map(|s| [
+            format!("{s}_cockpit_c"), format!("{s}_cockpit_body_c"), format!("cockpit_{s}_c"),
+        ]).filter(|s| valid_slug(s)).collect())
+        .into_iter().collect();
     let wanted: HashSet<_> = desc.blocks.iter().filter(|b| b.name == "tex")
         .flat_map(|b| &b.params)
         .filter_map(|(_, v)| if let BValue::Str(s) = v { Some(texture_name(s)) } else { None })
@@ -246,6 +457,9 @@ pub fn preview(game: &Path, id: &str) -> Result<Vec<u8>> {
     if !ranks.keys().any(|key| paintable.contains(texture_name(key))) {
         index(&mut ranks,other_packs,true);
     }
+    let dependencies: HashSet<_> = std::iter::once(pack.as_path())
+        .chain(ranks.values().map(|(_, _, p)| p.as_ref())).collect();
+    sources.extend(dependencies.into_iter().map(|p| (p.to_owned(), asset_stamp(p))));
     let textures: TextureIndex = ranks.into_iter().map(|(key, (_, _, path))| (key, path)).collect();
     let stage = tempfile::tempdir()?;
     let base = stage.path().join("content/base/res");
@@ -269,14 +483,56 @@ pub fn preview(game: &Path, id: &str) -> Result<Vec<u8>> {
             return Err("A cockpit material has an unsupported asset name.".into());
         }
     }
+    if let Some(bytes)=direct_glb(&v,&stocks,&model)? {
+        remember_preview(&game,id,sources,&bytes);
+        return Ok(bytes);
+    }
     let out: PathBuf = stage.path().join("preview");
     wt_unpack::gltf::write(&v, &out)?;
-    glb(&out.join(format!("{model}.gltf")), &stocks, &v.materials.iter().map(|m|m.color_key.clone()).collect::<Vec<_>>(), &model)
+    let bytes = glb(&out.join(format!("{model}.gltf")), &stocks, &v.materials.iter().map(|m|m.color_key.clone()).collect::<Vec<_>>(), &model)?;
+    remember_preview(&game, id, sources, &bytes);
+    Ok(bytes)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cached_glb_matches_original_and_invalidates_changed_stock_assets() {
+        let game = tempfile::tempdir().unwrap();
+        let texture = game.path().join("stock.dxp.bin");
+        fs::write(&texture, b"old").unwrap();
+        let mut sources = source_stamps(game.path());
+        sources.push((texture.clone(), asset_stamp(&texture)));
+        let glb = b"glTF exact preview";
+        remember_preview(game.path(), "f_test", sources, glb);
+        assert_eq!(cached_preview(game.path(), "f_test").unwrap(), glb);
+        assert_eq!(cached_preview(game.path(), "f_test").unwrap(), glb);
+        fs::write(&texture, b"changed").unwrap();
+        assert!(cached_preview(game.path(), "f_test").is_none());
+    }
+
+    #[test]
+    fn in_memory_glb_matches_staged_mesh_material_and_png_bytes() {
+        use vehicle::{Alpha,Image,Material,Mesh,Vehicle};
+        let image = |value| Image { width:2, height:1, rgba:vec![value,11,52,128,88,123,238,255] };
+        let material = |mode,color| Material {
+            name:"panel".into(),color:Some(image(color)),metal_rough:Some(image(100)),normal:Some(image(127)),
+            color_key:Some("panel_c".into()),pbr_key:Some("panel_n".into()),double_sided:true,alpha:mode,
+        };
+        let v = Vehicle { name:"sample_cockpit".into(), nodes:vec![], meshes:vec![Mesh{
+            positions:vec![[0.,0.,0.],[1.,0.,0.],[0.,1.,0.]],normals:vec![[0.,0.,1.];3],
+            uvs:vec![[0.,0.],[1.,0.],[0.,1.]],indices:vec![0,1,2],..Mesh::default()
+        }], materials:vec![material(Alpha::Mask(0.5),100),material(Alpha::Blend,16)] };
+        let stage=tempfile::tempdir().unwrap();
+        wt_unpack::gltf::write(&v,stage.path()).unwrap();
+        let stocks=[Some("panel_c".into()),None];
+        let sources=v.materials.iter().map(|m|m.color_key.clone()).collect::<Vec<_>>();
+        let staged=glb(&stage.path().join("sample_cockpit.gltf"),&stocks,&sources,&v.name).unwrap();
+        let direct=direct_glb(&v,&stocks,&v.name).unwrap().unwrap();
+        assert!(direct==staged,"in-memory GLB differs from the original staged file");
+    }
+
     #[test] fn oversized_preview_mask_uses_only_visible_pixel_colours() {
         let mut png=Vec::new();
         {

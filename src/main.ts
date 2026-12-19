@@ -12,7 +12,7 @@ import {setupReleaseNotes} from './release-notes';
 import {installOnboarding} from './onboarding';
 import {version as studioVersion} from '../package.json';
 import {setupSkinMerge} from './skin-merge';
-import {cockpitPreview,forgetCockpitPreviews} from './cockpit-thumbnails';
+import {uploadedCockpitPreview,cockpitPreview,forgetCockpitPreviews} from './cockpit-thumbnails';
 import {queueCockpitSnapshot} from './cockpit-snapshot-queue';
 import {openSkinFolder,openSkinFolderIfEnabled,opensSavedSkinFolders,setOpensSavedSkinFolders} from './skin-folder-preference';
 import { changeLanguage, language, localizeMarkup, tr, type AppLanguage } from './i18n';
@@ -30,7 +30,7 @@ type Post={post_id:string; lang_group:number; title:string; creator:string; thum
 type InstallTarget='live'|'dev';
 type Settings={game:string; skins:string; target:InstallTarget; favorites?:string[]; userskinsError?:string; available?:Record<InstallTarget,boolean>; mirrorEnabled?:boolean};
 type CopyReport={copied:number;skipped:number;failed:number;errors:string[];skipped_loose?:number};
-type InstallResult={names:string[];mirror?:CopyReport & {target:InstallTarget}};
+type InstallResult={names:string[];stage?:string;mirror?:CopyReport & {target:InstallTarget}};
 type Installed={id:string; title:string; kind:string; size:number; changedAt?:number; vehicles:Vehicle[]; cockpitAircraft?:string[]; post?:string; thumbnail?:string};
 type Progress={stage:string; received:number; total:number; target:InstallTarget};
 type Hangar={online:boolean;inMatch?:boolean|null;slug?:string|null;source?:'indicators'|'state'|'web'|null;status?:'detected'|'no_vehicle_id'|'waiting'|'offline'};
@@ -433,6 +433,7 @@ async function pickVehicle(){
   q<HTMLSelectElement>('vehicle-sort').value='match';
   q<HTMLSelectElement>('vehicle-br').value='';
   q<HTMLInputElement>('vehicle-with-skins').checked=false;
+  q<HTMLInputElement>('vehicle-new-update').checked=false;
   input.value='';q<HTMLSelectElement>('vehicle-nation').value='';
   dialog.showModal();drawPicker();input.focus();
   try{await loadCatalog();}catch(e){pickerFailure=escapeError(e);}
@@ -464,7 +465,7 @@ function renderVehicleRow(v:Vehicle,withPreview:boolean){
   desc.append(meta);
   const stats=el('span','vehicle-stats');
   if(ratingLabel)stats.append(el('span','vehicle-rating',ratingLabel));
-  stats.append(el('span','vehicle-count',v.skin_count.toLocaleString()+(v.skin_count===1?' skin':' skins')));
+  stats.append(el('span','vehicle-count',v.live_indexed===false?'Not on WT Live yet':v.skin_count.toLocaleString()+(v.skin_count===1?' skin':' skins')));
   select.append(desc,stats);
   const pin=iconButton('pin','Pin vehicle',()=>{
     toggleVehiclePin(v);drawPicker(true);
@@ -481,7 +482,8 @@ function drawPicker(preserveScroll=false){
   const sort=q<HTMLSelectElement>('vehicle-sort').value as VehicleSort;
   const rating=q<HTMLSelectElement>('vehicle-br').value;
   const withSkins=q<HTMLInputElement>('vehicle-with-skins').checked;
-  const showMatches=Boolean(query||pickerCategory||pickerNation||rating||withSkins||sort!=='match');
+  const updateOnly=q<HTMLInputElement>('vehicle-new-update').checked;
+  const showMatches=Boolean(query||pickerCategory||pickerNation||rating||withSkins||updateOnly||sort!=='match');
   const tabs=q('vehicle-categories');
   for(const button of tabs.querySelectorAll<HTMLButtonElement>('[data-category]')){
     button.setAttribute('aria-pressed',String(button.dataset.category===pickerCategory));
@@ -504,13 +506,24 @@ function drawPicker(preserveScroll=false){
     text('catalog-state','WT Live catalog unavailable. Saved vehicles are still shown.');
     content.append(btn('Retry catalog',()=>{q<HTMLDialogElement>('vehicle-dialog').close();void pickVehicle();}));
   }else{
-    const items=filterVehicles(vehicles,query,pickerCategory,pickerNation,{
+    if(!showMatches){
+      const updated=vehicles.filter(v=>v.game_update);
+      if(updated.length){
+        const block=el('section','vehicle-group');
+        block.append(el('h3','vehicle-group-label','Spectre 35'),btn('See '+updated.length+' new vehicles',()=>{
+          q<HTMLInputElement>('vehicle-new-update').checked=true;
+          pickerLimit=24;drawPicker();q<HTMLInputElement>('vehicle-new-update').focus();
+        },'ghost picker-more'));
+        content.append(block);
+      }
+    }
+    const items=filterVehicles(updateOnly?vehicles.filter(v=>v.game_update):vehicles,query,pickerCategory,pickerNation,{
       sort, ratings:vehicleRatings, rating:rating===''?undefined:Number(rating), withSkins
     });
     const count=Math.min(items.length,pickerLimit);
     text('catalog-state',showMatches?(items.length?items.length.toLocaleString()+(items.length===1?' vehicle':' vehicles'):'No vehicles found.'):'Search by name or use the filters to find a vehicle.');
     if(showMatches){
-      group('Results',items.slice(0,count),withPreview);
+      group(updateOnly?'Spectre 35':'Results',items.slice(0,count),withPreview||updateOnly);
       if(items.length>count)content.append(btn('Show more vehicles',()=>{
         pickerLimit+=24;drawPicker(true);
         q('vehicle-results').querySelectorAll<HTMLButtonElement>('.vehicle-select')[count]?.focus();
@@ -564,7 +577,7 @@ function setupVehiclePicker(){
     option.value=String(rating);
     ratingSelect.append(option);
   }
-  for(const id of ['vehicle-sort','vehicle-br','vehicle-with-skins']){
+  for(const id of ['vehicle-sort','vehicle-br','vehicle-with-skins','vehicle-new-update']){
     q(id).onchange=()=>{pickerLimit=24;drawPicker();};
   }
   const input=q<HTMLInputElement>('vehicle-query');
@@ -804,7 +817,7 @@ function card(p:Post){
 function drawFeed(animate=false){
   const filtered=browseStyle(posts,skinStyle,pbr);
   text('feed-ledger',posts.length?filtered.length+' shown \u00b7 '+(vehicle?displayVehicleName(vehicle.name):'All vehicles'):'WT Live');
-  feedState(filtered.length?'':hasMore?(feedAutoLeft>0&&!feedAutoPaused?'Loading more skins':'No matches on this page. Load more or change the filters.'):'No skins match these filters.');
+  feedState(filtered.length?'':hasMore?(feedAutoLeft>0&&!feedAutoPaused?'Loading more skins':'No matches on this page. Load more or change the filters.'):vehicle?.live_indexed===false?'This vehicle is new. WT Live has not listed its skins yet.':'No skins match these filters.');
   reconcileGallery(q('grid'),filtered,post=>post.post_url,(post,index)=>{
     const node=card(post);
     if(animate&&index<12){
@@ -863,7 +876,8 @@ function enlargeImage(preview:HTMLImageElement){
 }
 
 let ownedViewerUrl:string|undefined;
-function showImageSource(source:string|Blob,label:string,origin:HTMLElement){
+let ownedViewerInsetUrl:string|undefined;
+function showImageSource(source:string|Blob,label:string,origin:HTMLElement,inset?:Blob){
   const viewer=q<HTMLDialogElement>('image-viewer');
   if(viewer.open||matchPaused)return;
   const art=q<HTMLImageElement>('image-viewer-art');
@@ -871,6 +885,14 @@ function showImageSource(source:string|Blob,label:string,origin:HTMLElement){
   ownedViewerUrl=typeof source==='string'?undefined:URL.createObjectURL(source);
   art.alt=label;
   art.src=ownedViewerUrl??String(source);
+  if(inset){
+    const photo=el('img','image-viewer-cockpit-inset');
+    photo.alt=tr('Uploaded cockpit photo');
+    ownedViewerInsetUrl=URL.createObjectURL(inset);
+    photo.src=ownedViewerInsetUrl;
+    photo.onerror=()=>photo.remove();
+    viewer.append(photo);
+  }
   showPreview(viewer,origin);
 }
 
@@ -934,7 +956,47 @@ async function findCockpitBases(folders:string[],hint?:string):Promise<CockpitSe
   return exact.length?exact:choices;
 }
 
-async function launchSkinCockpit(folders:string[],hint:string|undefined,stillHere:()=>boolean,beforeOpen:()=>void){
+type InstalledCockpitMode='edit'|'reset'|'add';
+
+function chooseInstalledCockpitMode(name:string,hasProject:boolean):Promise<InstalledCockpitMode|null>{
+  const modal=el('dialog','cockpit-base-picker cockpit-mode-picker');
+  modal.setAttribute('aria-labelledby','cockpit-mode-title');
+  const title=el('h2','','Edit cockpit');title.id='cockpit-mode-title';
+  const head=el('header','dialog-head');
+  head.append(title,iconButton('close','Close',()=>modal.close(),'ghost',true));
+  modal.append(head,el('p','muted',name));
+  const rows=el('div','cockpit-base-rows');
+  let chosen:InstalledCockpitMode|null=null;
+  const options:Array<[InstalledCockpitMode,string,string,string]>=[
+    ['edit','Edit existing','Move, resize or adjust the photos you saved.','cockpit-edit'],
+    ['reset','Start new','Start from the stock cockpit. Your exterior stays as it is.','refresh'],
+    ['add','Add more photos',hasProject?'Keep your current photos and add new ones.':'Keep the current cockpit as a background and add new photos.','image']
+  ];
+  for(const [key,label,description,icon] of options){
+    if(key==='edit'&&!hasProject)continue;
+    const row=el('button','ghost cockpit-mode-choice') as HTMLButtonElement;
+    row.type='button';
+    const copy=el('span','cockpit-mode-copy');
+    copy.append(el('strong','',label),el('small','muted',description));
+    row.append(glyph(icon),copy);
+    row.onclick=()=>{chosen=key;modal.close();};
+    rows.append(row);
+  }
+  modal.append(rows,el('p','muted cockpit-mode-note','Saving updates this skin. It does not create another copy.'));
+  document.body.append(modal);
+  return new Promise(resolve=>{
+    modal.addEventListener('close',()=>{modal.remove();resolve(chosen);},{once:true});
+    modal.showModal();
+  });
+}
+
+async function readInstalledCockpitProject(folder:string,slug:string):Promise<unknown>{
+  const result=await invoke<ArrayBuffer|number[]>('read_cockpit_project',{folder,slug});
+  const data=result instanceof ArrayBuffer?new Uint8Array(result):Uint8Array.from(result);
+  return data.byteLength?JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(data)):undefined;
+}
+
+async function launchSkinCockpit(folders:string[],hint:string|undefined,stillHere:()=>boolean,beforeOpen:()=>void,finishStage?:(saved?:string)=>Promise<void>,installedEdit=false){
   const choices=await findCockpitBases(folders,hint);
   if(!stillHere())return;
   const chosen=await chooseCockpitBase(choices);
@@ -942,13 +1004,27 @@ async function launchSkinCockpit(folders:string[],hint:string|undefined,stillHer
   const verified=await invoke<CockpitInspection>('inspect_skin_cockpit',{folder:chosen.folder,slug:chosen.aircraft});
   if(!stillHere())return;
   if(verified.aircraft!==chosen.aircraft)throw new Error('The skin aircraft changed. Rescan and try again.');
+  let mode:InstalledCockpitMode|undefined;
+  let project:unknown;
+  if(verified.overrides){
+    project=await readInstalledCockpitProject(chosen.folder,chosen.aircraft);
+    if(!stillHere())return;
+    if(installedEdit){
+      const layers=(project as {layers?:unknown}|undefined)?.layers;
+      const selected=await chooseInstalledCockpitMode(verified.name,Array.isArray(layers)&&layers.length>0);
+      if(!selected||!stillHere())return;
+      mode=selected;
+      if(mode==='reset')project=undefined;
+    }
+  }
   const editor=await import('./cockpit-editor');
   if(!stillHere())return;
   beforeOpen();
-  await editor.showCockpitEditor(chosen.aircraft,aircraftTitle(chosen.aircraft),{
-    folder:chosen.folder,name:verified.name,overrides:verified.overrides,
+  const options={folder:chosen.folder,name:verified.name,overrides:verified.overrides,mode,project,
+    finishStage,
     onSaved:()=>{if(game.target==='live')void refreshInstalled();}
-  },detail=>log(detail,false));
+  };
+  await editor.showCockpitEditor(chosen.aircraft,aircraftTitle(chosen.aircraft),options,detail=>log(detail,false));
 }
 
 async function editInstalledCockpit(item:Installed,button:HTMLButtonElement){
@@ -959,7 +1035,7 @@ async function editInstalledCockpit(item:Installed,button:HTMLButtonElement){
   try{
     const aircraft=item.vehicles.filter(v=>v.vehicle_type==='aircraft');
     await launchSkinCockpit([item.id],aircraft.length===1?aircraft[0].slug:undefined,
-      ()=>view==='installed'&&game.target==='live',()=>{});
+      ()=>view==='installed'&&game.target==='live',()=>{},undefined,true);
   }catch(e){error('Could not open cockpit editor',e);}
   finally{cockpitLaunchBusy=false;button.disabled=false;button.replaceChildren(...previous);}
 }
@@ -971,6 +1047,13 @@ async function editPostCockpit(p:Post,button:HTMLButtonElement){
   if(!stillHere())return;
   cockpitLaunchBusy=true;button.disabled=true;
   let closedForEditor=false;
+  let stage:string|undefined;
+  const finishStage=async(saved?:string)=>{
+    if(!stage)return;
+    const token=stage;stage=undefined;
+    try{await api('finish_cockpit_stage',{stage:token,saved});}
+    catch(e){log('Could not finish temporary cockpit download: '+escapeError(e),false);}
+  };
   try{
     button.textContent=tr('Opening cockpit…');
     const index=game.target==='live'?installedMap:(await api<{manifest:Record<string,string[]>}>('installed',{target:'live'})).manifest;
@@ -978,13 +1061,15 @@ async function editPostCockpit(p:Post,button:HTMLButtonElement){
     let paths=index[p.post_url]??[];
     if(!paths.length){
       button.textContent=tr('Downloading for cockpit editor…');
-      const downloaded=await installOnline(p,'live');
-      if(!downloaded?.length||!stillHere())return;
-      paths=downloaded;
+      const downloaded=await installOnline(p,'live',true);
+      stage=downloaded?.stage;
+      if(!stage||!downloaded?.names.length||!stillHere())return;
+      paths=downloaded.names;
     }
-    await launchSkinCockpit(paths,p.vehicle_slug,stillHere,()=>{closedForEditor=true;dialog.close();});
-  }catch(e){error('Could not open cockpit editor',e);}
+    await launchSkinCockpit(paths,p.vehicle_slug,stillHere,()=>{closedForEditor=true;dialog.close();},stage?finishStage:undefined);
+  }catch(e){await finishStage();error('Could not open cockpit editor',e);}
   finally{
+    if(!closedForEditor)await finishStage();
     cockpitLaunchBusy=false;
     if(!closedForEditor&&stillHere())details(p);
   }
@@ -1158,7 +1243,7 @@ function installedArtwork(item:Installed){
   const firstVehicle=item.vehicles[0];
   const fallback=firstVehicle&&firstVehicle.vehicle_type!=='aircraft'?vehicleClassIcon(firstVehicle.vehicle_type,firstVehicle.vehicle_class):glyph('image');
   media.append(fallback);
-  function showZoomable(preview:HTMLImageElement,source:string|Blob,lookup?:()=>Promise<Blob|undefined>){
+  function showZoomable(preview:HTMLImageElement,source:string|Blob,loadInset?:()=>Promise<Blob|undefined>){
     const zoom=btn('',()=>{},'gallery-zoom installed-zoom');
     const label=tr('Enlarge preview')+': '+item.title;
     zoom.title=label;
@@ -1169,8 +1254,8 @@ function installedArtwork(item:Installed){
       if(waiting)return;
       waiting=true;
       try{
-        const larger=lookup?await lookup().catch(()=>undefined):undefined;
-        if(zoom.isConnected)showImageSource(larger??source,preview.alt||item.title,zoom);
+        const inset=loadInset?await loadInset().catch(()=>undefined):undefined;
+        if(zoom.isConnected)showImageSource(source,preview.alt||item.title,zoom,inset);
       }finally{waiting=false;}
     };
     media.replaceChildren(zoom);
@@ -1216,7 +1301,7 @@ function installedArtwork(item:Installed){
         if(!media.isConnected)return;
         media.dataset.thumbnail='true';
         media.dataset.localCockpit='true';
-        showZoomable(preview,blob);
+        showZoomable(preview,blob,()=>uploadedCockpitPreview(item.id));
       };
       preview.onerror=()=>URL.revokeObjectURL(url);
       preview.src=url;
@@ -1550,7 +1635,7 @@ async function chooseImport(){
     if(pick)await importPaths(Array.isArray(pick)?pick:[pick]);
   }catch(e){error('Could not choose folder',e);}
 }
-async function installOnline(p:Post,target:InstallTarget=game.target):Promise<string[]|undefined>{
+async function installOnline(p:Post,target:InstallTarget=game.target,cockpitStage=false):Promise<InstallResult|undefined>{
   if(switchingGame||downloading.has(p.post_url)||pendingDeletes.has(p.post_url)||!p.download_url)return;
   if(target===game.target&&!game.game||game.available?.[target]===false){error('Game folder required','Choose the War Thunder installation first.'); showPage('settings');return;}
   if(target===game.target&&game.userskinsError){error('UserSkins unavailable',game.userskinsError);showPage('settings');return;}
@@ -1568,13 +1653,14 @@ async function installOnline(p:Post,target:InstallTarget=game.target):Promise<st
   const onEvent=new Channel<Progress>();
   onEvent.onmessage=e=>{
     updateTransfer(p.post_url,e);
-    if(e.stage==='Installing')cancel.disabled=true;
+    if(e.stage==='Installing'||e.stage==='Preparing cockpit')cancel.disabled=true;
   };
   if(view==='browse')drawFeed();else if(view==='favorites')renderFavorites();
   try{
-    const result=await api<InstallResult>('download',{url:p.download_url,post:p.post_url,title:p.title,fileName:p.file_name,thumbnail:p.thumbnail_url,vehicle:p.vehicle_slug??'',target,details:true},requestId,onEvent); const paths=result.names;
+    const result=await api<InstallResult>('download',{url:p.download_url,post:p.post_url,title:p.title,fileName:p.file_name,thumbnail:p.thumbnail_url,vehicle:p.vehicle_slug??'',target,details:true,cockpit_stage:cockpitStage},requestId,onEvent); const paths=result.names;
+    if(cockpitStage){t.remove();return result;}
     t.remove();if(paths.length)void playSound('done');toast('Installed',tr(targetName(target))+' · '+paths.join(', ')+mirrorSummary(result.mirror));reportMirror(result.mirror);log('Installed '+p.title+' · '+tr(targetName(target)));await refreshInstalled();
-    return paths;
+    return result;
   }catch(e){t.remove();if(/cancelled/i.test(escapeError(e)))toast('Download cancelled','No skin was installed.');else{void playSound('error');error('Download or install failed',e);}}
   finally{
     downloading.delete(p.post_url);updateTransfer(p.post_url);
@@ -1698,6 +1784,9 @@ imageViewer.addEventListener('close',()=>{
   q<HTMLImageElement>('image-viewer-art').removeAttribute('src');
   if(ownedViewerUrl)URL.revokeObjectURL(ownedViewerUrl);
   ownedViewerUrl=undefined;
+  imageViewer.querySelector('.image-viewer-cockpit-inset')?.remove();
+  if(ownedViewerInsetUrl)URL.revokeObjectURL(ownedViewerInsetUrl);
+  ownedViewerInsetUrl=undefined;
 });
 useBackdropDismiss(imageViewer);
 useBackdropDismiss(q<HTMLDialogElement>('details'));

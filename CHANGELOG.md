@@ -1,5 +1,12 @@
 # WT Skin Studio: updates since 4.0.10
 
+## 4.2.0: More photos, faster cockpits (2026-12-19)
+
+- Add several photos to one cockpit and adjust each one separately. Enlarge a cockpit screenshot in Installed to see the uploaded photo in the corner.
+- In Installed, reopen a cockpit to edit your saved photos, add more, or start over. Saving updates the same skin and keeps its exterior.
+- Small photos get a crisper export without increasing the texture size. For older, baked-in photos, choose Start new or Add more photos. Edit existing only appears when there are saved photo layers.
+- Edit cockpit from Browse installs only the finished skin. Large 3D cockpits load faster without reducing texture quality. Browse includes the Spectre 35 vehicles.
+
 ## 4.1.8: Better cockpit previews and match settings (2026-12-16)
 
 - Installed and Merge show screenshots of the actual 3D cockpit where available. In Installed, click any preview to see it larger.

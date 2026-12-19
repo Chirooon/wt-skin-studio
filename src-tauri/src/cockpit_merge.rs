@@ -286,6 +286,10 @@ pub fn merge(path:&Path,cockpit_id:&str,exterior_id:&str)->Result<Merged>{
         }
         plan.push((r,incoming));
     }
+    if stored(&e)?.is_some(){return Err("This exterior already has an editable cockpit. Use Edit cockpit on that skin or select an exterior without a project.".into());}
+    let source_project=stored(&c)?;
+    let source_json=if source_project.is_some(){Some(read_project(&root,cockpit_id.split('|').next().unwrap_or(cockpit_id),&c.choice.aircraft)?)}else{None};
+    let mut transferred=vec![];
     let stage=tempfile::Builder::new().prefix(".wt-merge-").tempdir_in(&root).map_err(err)?;
     copy_tree(&e.dir,stage.path(),0,&e.blk,&mut 4096)?;
     let mut text=String::new();let mut cursor=0;
@@ -293,11 +297,13 @@ pub fn merge(path:&Path,cockpit_id:&str,exterior_id:&str)->Result<Merged>{
         if remove.contains(&i){text.push_str(&e.text[cursor..r.lo]);cursor=r.hi;}
     }
     text.push_str(&e.text[cursor..]);
-    for (i,(rule,_)) in plan.iter().enumerate(){
+    for (i,(rule,pattern)) in plan.iter().enumerate(){
+        let binding=source_project.as_ref().and_then(|p|p.records.iter().find(|r|r.asset==pattern.0&&r.generated==rule.to));
         let ext=Path::new(&rule.to).extension().and_then(|s|s.to_str()).ok_or("Invalid image extension.")?;
         let mut dest=None;
         for n in 1..=999{
-            let name=format!("studio_cockpit_{}_{n}.{}",i+1,ext.to_ascii_lowercase());
+            let kind=if binding.is_some(){"project_"}else{""};
+            let name=format!("studio_cockpit_{kind}{}_{n}.{}",i+1,ext.to_ascii_lowercase());
             let file=stage.path().join(&name);
             match fs::OpenOptions::new().create_new(true).write(true).open(&file){
                 Ok(mut out)=>{std::io::copy(&mut fs::File::open(c.dir.join(&rule.to)).map_err(err)?,&mut out).map_err(err)?;
@@ -307,9 +313,20 @@ pub fn merge(path:&Path,cockpit_id:&str,exterior_id:&str)->Result<Merged>{
             }
         }
         let dest=dest.ok_or("No free cockpit texture filename.")?;
+        if let Some(b)=binding{
+            let original=b.original.as_ref().map(|(from,to)|copy_project_base(&c.dir.join(to),stage.path(),i+1).map(|name|(from.clone(),name))).transpose()?;
+            transferred.push(Binding{asset:b.asset.clone(),generated:dest.clone(),original});
+        }
         // Incoming pattern is emitted from the original BLK string; reject escapes/quotes.
         if rule.from.chars().any(|c|c.is_control()||matches!(c,'"'|'\\')){return Err("Invalid cockpit texture pattern.".into());}
         text.push_str(&format!("\n\nreplace_tex{{\n  from:t=\"{}\"\n  to:t=\"{dest}\"\n}}\n",rule.from));
+    }
+    if let Some(project)=source_json{
+        if source_project.as_ref().is_none_or(|p|p.records.len()!=transferred.len()){
+            return Err("Not all editable cockpit bindings could be migrated.".into());
+        }
+        fs::write(stage.path().join(PROJECT),project).map_err(err)?;
+        fs::write(stage.path().join(BASES),serde_json::to_vec(&ProjectBase{slug:c.choice.aircraft.clone(),records:transferred}).map_err(err)?).map_err(err)?;
     }
     let blk_name=e.blk.file_name().ok_or("Missing exterior BLK.")?;
     let out=stage.path().join(blk_name);
@@ -335,20 +352,34 @@ pub fn merge(path:&Path,cockpit_id:&str,exterior_id:&str)->Result<Merged>{
 pub struct EditInfo { aircraft:String, overrides:bool, name:String, variants:Vec<String> }
 pub fn edit_info(path:&Path,folder:&str,slug:Option<&str>)->Result<EditInfo>{
     let root=root(path)?;
-    let mut variants:Vec<_>=candidates(&root,folder)?.iter()
+    let (source,folder)=edit_source(&root,folder)?;
+    let mut variants:Vec<_>=candidates(&source,folder)?.iter()
         .filter_map(|p|p.file_stem().and_then(|s|s.to_str()))
         .filter(|s|crate::cockpit::valid_slug(s)).map(str::to_owned).collect();
     variants.sort_unstable();variants.dedup();
     let selected=slug.or_else(||variants.first().map(String::as_str));
-    let s=editable(&root,folder,selected)?;
-    Ok(EditInfo{aircraft:s.choice.aircraft,overrides:s.rules.iter().any(cockpit),name:s.choice.name,variants})
+    let s=editable(&source,folder,selected)?;
+    Ok(EditInfo{aircraft:s.choice.aircraft,overrides:s.rules.iter().any(cockpit)||safe(&s.dir.join(PROJECT),false),name:s.choice.name,variants})
+}
+fn edit_source<'a>(root:&Path,folder:&'a str)->Result<(PathBuf,&'a str)>{
+    let Some((stage,folder))=folder.split_once('/') else{return Ok((root.to_owned(),folder));};
+    let suffix=stage.strip_prefix(".wtstudio-cockpit-").ok_or("Invalid cockpit download.")?;
+    if suffix.len()!=8||!suffix.bytes().all(|b|b.is_ascii_lowercase()||b.is_ascii_digit()||b==b'_')||!leaf(folder){
+        return Err("Invalid cockpit download.".into());
+    }
+    let parent=root.parent().ok_or("Missing Live game folder.")?;
+    let dir=parent.join(stage);
+    if !safe(&dir,true){return Err("The temporary cockpit download is unavailable.".into());}
+    let dir=dir.canonicalize().map_err(err)?;
+    if dir.parent()!=Some(parent){return Err("The temporary cockpit download is linked.".into());}
+    Ok((dir,folder))
 }
 fn editable(root:&Path,folder:&str,slug:Option<&str>)->Result<Skin>{
     if !leaf(folder){return Err("Use a local skin folder name.".into());}
     let id=match slug{Some(a) if crate::cockpit::valid_slug(a)=>format!("{folder}|{a}"),
         Some(_)=>return Err("Invalid aircraft ID.".into()),None=>folder.into()};
     let s=inspect(root,&id,false)?;
-    if s.rules.is_empty() {return Err("This skin has no usable texture rules.".into());}
+    if s.rules.is_empty() && !safe(&s.dir.join(PROJECT),false) {return Err("This skin has no usable texture rules.".into());}
     Ok(s)
 }
 fn override_rule<'a>(s:&'a Skin,asset:&str)->Result<Option<&'a Rule>>{
@@ -457,10 +488,11 @@ fn decode_tga(b:&[u8])->Result<Pixels>{
 }
 pub fn edit_png(path:&Path,folder:&str,slug:&str,asset:&str)->Result<Vec<u8>>{
     let base=root(path)?;
-    let skin=editable(&base,folder,Some(slug))?;
-    let Some(rule)=override_rule(&skin,asset)? else{return Ok(vec![]);};
+    let (source,folder)=edit_source(&base,folder)?;
+    let skin=editable(&source,folder,Some(slug))?;
+    let project=stored(&skin)?; let Some(rule)=base_rule(&skin,asset,project.as_ref())? else{return Ok(vec![]);};
     if !crate::cockpit::resolved_names(base.parent().ok_or("Missing Live game folder.")?,slug).iter().any(|a|a==asset){return Err("Not a verified cockpit texture for this aircraft.".into());}
-    let (w,h,rgba)=decode_local(&skin.dir,rule)?;
+    let (w,h,rgba)=decode_local(&skin.dir,&rule)?;
     let mut out=vec![];
     let mut png=png::Encoder::new(&mut out,w,h);
     png.set_color(png::ColorType::Rgba);png.set_depth(png::BitDepth::Eight);
@@ -472,13 +504,19 @@ pub fn edit_png(path:&Path,folder:&str,slug:&str,asset:&str)->Result<Vec<u8>>{
 pub fn save_edit(game:&Path,path:&Path,folder:&str,slug:&str,m:crate::cockpit::Mask)->Result<crate::cockpit::Template>{
     let root=root(path)?;
     if game.canonicalize().map_err(err)?.join("UserSkins")!=root{return Err("Invalid Live UserSkins root.".into());}
-    let skin=editable(&root,folder,Some(slug))?;
+    let (source,folder)=edit_source(&root,folder)?;
+    let skin=editable(&source,folder,Some(slug))?;
     let rule=override_rule(&skin,&m.asset)?;
     let (w,h,rgba)=if let Some(r)=rule{
         if !crate::cockpit::resolved_names(game,slug).iter().any(|a|a==&m.asset){return Err("Not a verified cockpit texture for this aircraft.".into());}
         decode_local(&skin.dir,r)?}else{crate::cockpit::stock_image(game,slug,&m.asset)?};
-    let (w,h,rgba)=crate::cockpit::prepare_photo_texture(rgba,w,h,&m)?;
-    let stage=tempfile::Builder::new().prefix(".wt-cockpit-edit-").tempdir_in(&root).map_err(err)?;
+    let pixels=crate::cockpit::prepare_photo_texture(rgba,w,h,&m)?;
+    write_edited_copy(&root,folder,&skin,rule,&m.asset,pixels)
+}
+
+fn write_edited_copy(root:&Path,folder:&str,skin:&Skin,rule:Option<&Rule>,asset:&str,pixels:Pixels)->Result<crate::cockpit::Template>{
+    let (w,h,rgba)=pixels;
+    let stage=tempfile::Builder::new().prefix(".wt-cockpit-edit-").tempdir_in(root).map_err(err)?;
     copy_tree(&skin.dir,stage.path(),0,&skin.blk,&mut 4096)?;
     let mut filename=None;
     for n in 1..=999 {
@@ -490,7 +528,7 @@ pub fn save_edit(game:&Path,path:&Path,folder:&str,slug:&str,m:crate::cockpit::M
         }
     }
     let filename=filename.ok_or("No free texture filename.")?;
-    let (start,end,source)=rule.map_or((skin.text.len(),skin.text.len(),format!("{}*",m.asset)),|r|(r.lo,r.hi,r.from.clone()));
+    let (start,end,source)=rule.map_or((skin.text.len(),skin.text.len(),format!("{asset}*")),|r|(r.lo,r.hi,r.from.clone()));
     let blk=format!("{}\nreplace_tex{{\n  from:t=\"{source}\"\n  to:t=\"{filename}\"\n}}\n{}",&skin.text[..start],&skin.text[end..]);
     fs::write(stage.path().join(skin.blk.file_name().ok_or("Missing source BLK.")?),blk).map_err(err)?;
     let main:String=folder.chars().scan(0,|n,c|{*n+=c.len_utf16();(*n<=185).then_some(c)}).collect();
@@ -518,6 +556,35 @@ mod pattern_tests {
         }
     }
 
+    #[test] fn temporary_download_can_be_inspected_without_being_installed() {
+        let game=tempfile::tempdir().unwrap();
+        let live=game.path().join("UserSkins");
+        let staged=game.path().join(".wtstudio-cockpit-a0b1c2_d").join("Exterior");
+        fs::create_dir(&live).unwrap();
+        fs::create_dir_all(&staged).unwrap();
+        let exterior=r#"replace_tex{from:t="f_5a_c*" to:t="external.dds"}"#;
+        fs::write(staged.join("f-5c.blk"),exterior).unwrap();
+        fs::write(staged.join("external.dds"),b"exterior data").unwrap();
+        let info=edit_info(&live,".wtstudio-cockpit-a0b1c2_d/Exterior",Some("f-5c")).unwrap();
+        assert_eq!(info.aircraft,"f-5c");
+        assert_eq!(info.name,"Exterior");
+        assert!(!info.overrides);
+        assert!(fs::read_dir(&live).unwrap().next().is_none());
+        assert!(edit_info(&live,"../Exterior",None).is_err());
+        assert!(edit_info(&live,".wtstudio-cockpit-a0b1c2_d/../Exterior",None).is_err());
+        let live=root(&live).unwrap();
+        let (source,folder)=edit_source(&live,".wtstudio-cockpit-a0b1c2_d/Exterior").unwrap();
+        let base=editable(&source,folder,Some("f-5c")).unwrap();
+        let name=write_edited_copy(&live,folder,&base,None,"f_5a_cockpit_body_c",(4,4,vec![255;64])).unwrap().name;
+        assert_eq!(name,"Cockpit + Exterior");
+        assert_eq!(fs::read_dir(&live).unwrap().count(),1);
+        let combined=live.join(name);
+        assert_eq!(fs::read(combined.join("external.dds")).unwrap().as_slice(),b"exterior data");
+        assert!(image_header(&combined.join("studio_cockpit_edit_1.dds")));
+        assert!(fs::read_to_string(combined.join("f-5c.blk")).unwrap().contains("f_5a_cockpit_body_c*"));
+        assert_eq!(fs::read_to_string(staged.join("f-5c.blk")).unwrap(),exterior);
+    }
+
     #[test] fn exact_exterior_colour_names_do_not_cover_other_cockpit_textures() {
         for (outer,inner) in [
             ("f_5a_c*","f_5a_cockpit_body_c"),
@@ -538,4 +605,227 @@ mod pattern_tests {
         let broad=test_skin(r#"replace_tex{from:t="f_5a_cockpit_*" to:t="shared.dds"}"#);
         assert!(override_rule(&broad,"f_5a_cockpit_body_c").is_err());
     }
+}
+
+fn copy_project_base(from:&Path,folder:&Path,n:usize)->Result<String>{
+    if !safe(from,false)||!image_header(from){return Err("The original editable cockpit texture is missing or invalid.".into());}
+    let ext=from.extension().and_then(|s|s.to_str()).ok_or("Missing cockpit texture extension.")?.to_ascii_lowercase();
+    for suffix in 1..=999 {
+        let name=format!("studio_cockpit_base_{n}_{suffix}.{ext}");
+        match fs::OpenOptions::new().create_new(true).write(true).open(folder.join(&name)){
+            Ok(mut out)=>{
+                std::io::copy(&mut fs::File::open(from).map_err(err)?,&mut out).map_err(err)?;
+                out.sync_all().map_err(err)?;
+                return Ok(name);
+            },
+            Err(e) if e.kind()==std::io::ErrorKind::AlreadyExists=>continue,
+            Err(e)=>return Err(err(e)),
+        }
+    }
+    Err("No free editable cockpit base filename.".into())
+}
+const PROJECT:&str=".wtstudio-cockpit-project.json";
+const BASES:&str=".wtstudio-cockpit-bases.json";
+const PROJECT_LIMIT:usize=48*1024*1024;
+
+#[derive(Clone,serde::Serialize,serde::Deserialize)]
+struct Binding { asset:String, generated:String, original:Option<(String,String)> }
+
+#[derive(serde::Serialize,serde::Deserialize)]
+struct ProjectBase { slug:String, records:Vec<Binding> }
+
+fn bounded_file(path:&Path,limit:usize)->Result<Vec<u8>>{
+    if !safe(path,false){return Err("Cockpit project file is missing or linked.".into());}
+    let mut bytes=vec![];
+    fs::File::open(path).map_err(err)?.take(limit as u64+1).read_to_end(&mut bytes).map_err(err)?;
+    if bytes.len()>limit{return Err("Cockpit project is too large.".into());}
+    Ok(bytes)
+}
+fn project_json(bytes:&[u8])->Result<()>{
+    if bytes.len()>PROJECT_LIMIT{return Err("Cockpit project is too large.".into());}
+    if !serde_json::from_slice::<serde_json::Value>(bytes).map_err(err)?.is_object(){return Err("Expected a cockpit project object.".into());}
+    Ok(())
+}
+fn stored(s:&Skin)->Result<Option<ProjectBase>>{
+    let p=s.dir.join(BASES);
+    if fs::symlink_metadata(&p).is_err(){
+        if fs::symlink_metadata(s.dir.join(PROJECT)).is_ok(){return Err("Missing editable cockpit base metadata.".into());}
+        return Ok(None);
+    }
+    let base:ProjectBase=serde_json::from_slice(&bounded_file(&p,32*1024)?).map_err(err)?;
+    if base.slug!=s.choice.aircraft {return Err("An editable cockpit project belongs to a different variant in this folder.".into());}
+    if base.records.len()>32{return Err("Invalid editable cockpit bindings.".into());}
+    let mut assets=HashSet::new();
+    for b in &base.records{
+        if !assets.insert(&b.asset)||!crate::cockpit::valid_slug(&b.asset)||!leaf(&b.generated)||
+            !b.generated.starts_with("studio_cockpit_project_")||!b.generated.ends_with(".dds")||
+            override_rule(s,&b.asset)?.is_none_or(|r|r.to!=b.generated){
+            return Err("The cockpit rules have changed outside Studio; the project cannot be safely re-opened.".into());
+        }
+        if let Some((from,to))=&b.original{
+            if !leaf(to)||pattern(from)?.0!=b.asset||from.chars().any(|c|c.is_control()||c=='"'){
+                return Err("Invalid original cockpit binding.".into());
+            }
+        }
+    }
+    Ok(Some(base))
+}
+pub fn read_project(path:&Path,folder:&str,slug:&str)->Result<Vec<u8>>{
+    let root=root(path)?;
+    let (source,folder)=edit_source(&root,folder)?;
+    let s=editable(&source,folder,Some(slug))?;
+    if stored(&s)?.is_none(){return Ok(vec![]);}
+    let bytes=bounded_file(&s.dir.join(PROJECT),PROJECT_LIMIT)?;
+    project_json(&bytes)?;
+    Ok(bytes)
+}
+fn base_rule(s:&Skin,asset:&str,project:Option<&ProjectBase>)->Result<Option<Rule>>{
+    if let Some(b)=project.and_then(|p|p.records.iter().find(|r|r.asset==asset)){
+        return Ok(b.original.as_ref().map(|(from,to)|Rule{lo:0,hi:0,from:from.clone(),to:to.clone(),simple:true}));
+    }
+    Ok(override_rule(s,asset)?.map(|r|Rule{lo:0,hi:0,from:r.from.clone(),to:r.to.clone(),simple:true}))
+}
+fn add_rule(text:&mut String,from:&str,to:&str){
+    text.push_str(&format!("\nreplace_tex{{\n  from:t=\"{from}\"\n  to:t=\"{to}\"\n}}\n"));
+}
+fn can_drop_generated(dir:&Path,name:&str)->bool{
+    let mut pending=vec![dir.to_owned()];
+    let token=name.to_ascii_lowercase();
+    while let Some(folder)=pending.pop(){
+        let Ok(entries)=fs::read_dir(folder) else{return false;};
+        for e in entries {
+            let Ok(e)=e else{return false;};
+            let p=e.path();
+            if safe(&p,true){pending.push(p);}
+            else if p.extension().is_some_and(|s|s.eq_ignore_ascii_case("blk")){
+                let Ok(bytes)=bounded_file(&p,MAX_BLK as usize) else{return false;};
+                let Ok(text)=std::str::from_utf8(&bytes) else{return false;};
+                let text=text.to_ascii_lowercase();
+                if text.contains(&token)||text.contains("include"){return false;}
+            }
+        }
+    }
+    true
+}
+pub fn save_project(game:&Path,path:&Path,folder:Option<&str>,slug:&str,mode:&str,
+    masks:Vec<crate::cockpit::Mask>,project:Vec<u8>)->Result<crate::cockpit::Template>{
+    if !matches!(mode,"copy"|"edit"|"reset")||!crate::cockpit::valid_slug(slug){return Err("Invalid cockpit project target.".into());}
+    project_json(&project)?;
+    let doc:serde_json::Value=serde_json::from_slice(&project).map_err(err)?;
+    if doc["version"].as_u64()!=Some(1)||doc["aircraft"].as_str()!=Some(slug)||doc["layers"].as_array().is_none_or(|a|a.len()>96){return Err("Invalid cockpit project format or aircraft.".into());}
+    let root=root(path)?;
+    if game.canonicalize().map_err(err)?.join("UserSkins")!=root{return Err("Invalid Live UserSkins root.".into());}
+    let origin=folder.map(|f|edit_source(&root,f)).transpose()?;
+    if mode!="copy"&&origin.as_ref().is_none_or(|(p,_)|p!=&root){return Err("Choose an installed skin to update.".into());}
+    let skin=origin.as_ref().map(|(p,f)|editable(p,f,Some(slug))).transpose()?;
+    let old=skin.as_ref().map(stored).transpose()?.flatten();
+    let allowed=crate::cockpit::resolved_names(game,slug);
+    let mut remove=HashSet::new();
+    let mut originals=Vec::new();
+    if let Some(s)=&skin{
+        if mode=="reset"{
+            if allowed.is_empty(){return Err("No verified stock cockpit materials were found.".into());}
+            for r in &s.rules{
+                if cockpit(r)&&!allowed.iter().any(|a|pattern(&r.from).is_ok_and(|p|p.0==*a)){
+                    return Err("This skin has an unrecognised cockpit mapping. Reset would be ambiguous.".into());
+                }
+            }
+            for asset in &allowed {if let Some(r)=override_rule(s,asset)?{remove.insert(r.lo);}}
+        } else if let Some(base)=&old {
+            for b in &base.records{
+                if let Some(r)=override_rule(s,&b.asset)?{remove.insert(r.lo);}
+                if let Some((from,to))=&b.original{ originals.push((b.asset.clone(),from.clone(),to.clone())); }
+            }
+        }
+    }
+    let stage=tempfile::Builder::new().prefix(".wt-cockpit-project-").tempdir_in(&root).map_err(err)?;
+    if let Some(s)=&skin{copy_tree(&s.dir,stage.path(),0,&s.blk,&mut 4096)?;}
+    let mut used=HashSet::new();
+    let mut records=Vec::new();
+    let mut thumbnail=(String::new(),0,0);
+    let mut grouped:Vec<(String,Vec<crate::cockpit::Mask>)>=vec![];
+    for m in masks {
+        if let Some((_,list))=grouped.iter_mut().find(|(asset,_)|asset==&m.asset){list.push(m);}
+        else{grouped.push((m.asset.clone(),vec![m]));}
+    }
+    for (asset,mut patches) in grouped {
+        let m=patches.remove(0);
+        if !used.insert(asset.clone())||!allowed.contains(&asset){return Err("Unknown cockpit texture.".into());}
+        let base=if mode=="reset"{None}else{skin.as_ref().map(|s|base_rule(s,&m.asset,old.as_ref())).transpose()?.flatten()};
+        if let Some(s)=&skin {if let Some(r)=override_rule(s,&m.asset)?{remove.insert(r.lo);}}
+        let (w,h,rgba)=if let Some(base)=&base{decode_local(&skin.as_ref().unwrap().dir,base)?}
+            else{crate::cockpit::stock_image(game,slug,&m.asset)?};
+        let (w,h,mut rgba)=crate::cockpit::prepare_photo_texture(rgba,w,h,&m)?;
+        for patch in patches{crate::cockpit::blend_mask(&mut rgba,w,h,&patch)?;}
+        let mut filename=None;
+        for n in 1..=999{
+            let name=format!("studio_cockpit_project_{}_{n}.dds",records.len()+1);
+            let dest=stage.path().join(&name);
+            match fs::OpenOptions::new().write(true).create_new(true).open(dest){
+                Ok(mut f)=>{crate::cockpit::write_photo_dds(&mut f,w,h,rgba)?;filename=Some(name);break;},
+                Err(e) if e.kind()==std::io::ErrorKind::AlreadyExists=>continue,
+                Err(e)=>return Err(err(e)),
+            }
+        }
+        let generated=filename.ok_or("Too many existing cockpit textures.")?;
+        thumbnail=(generated.clone(),w,h);
+        records.push(Binding{asset:m.asset,generated,original:base.map(|r|(r.from,r.to))});
+    }
+    let mut text=String::new();
+    if let Some(s)=&skin{
+        let mut cursor=0;
+        for r in &s.rules{
+            if remove.contains(&r.lo){text.push_str(&s.text[cursor..r.lo]);cursor=r.hi;}
+        }
+        text.push_str(&s.text[cursor..]);
+    }else{text.push_str("name:t=\"user\"\n");}
+    for (asset,from,to) in originals{if !used.contains(&asset){add_rule(&mut text,&from,&to);}}
+    for b in &records{
+        if let Some((from,_))=&b.original{add_rule(&mut text,from,&b.generated);}
+        else{add_rule(&mut text,&format!("{}*",b.asset),&b.generated);}
+    }
+    let blk_name=skin.as_ref().and_then(|s|s.blk.file_name()).map(std::ffi::OsStr::to_owned)
+        .unwrap_or_else(||std::ffi::OsString::from(format!("{slug}.blk")));
+    fs::write(stage.path().join(blk_name),text).map_err(err)?;
+    if let Some(old)=old{
+        for b in old.records{
+            let file=stage.path().join(&b.generated);
+            if safe(&file,false)&&can_drop_generated(stage.path(),&b.generated){fs::remove_file(file).map_err(err)?;}
+        }
+    }
+    fs::write(stage.path().join(PROJECT),project).map_err(err)?;
+    fs::write(stage.path().join(BASES),serde_json::to_vec(&ProjectBase{slug:slug.into(),records}).map_err(err)?).map_err(err)?;
+    let (texture,width,height)=thumbnail;
+    if mode!="copy"{
+        let existing=skin.as_ref().unwrap();
+        let hold=tempfile::Builder::new().prefix(".wt-cockpit-rollback-").tempdir_in(&root).map_err(err)?;
+        let previous=hold.path().join("skin");
+        if !safe(&existing.dir,true){return Err("The source skin is missing or linked.".into());}
+        fs::rename(&existing.dir,&previous).map_err(err)?;
+        if let Err(failure)=fs::rename(stage.path(),&existing.dir){
+            if let Err(rollback)=fs::rename(&previous,&existing.dir){
+                let retained=hold.keep();
+                return Err(format!("Swap and rollback failed: {failure}; {rollback}. Original retained at {}.",retained.display()));
+            }
+            return Err(err(failure));
+        }
+        let name=origin.as_ref().unwrap().1.to_owned();
+        return Ok(crate::cockpit::Template{name:name.clone(),path:root.join(&name).to_string_lossy().into(),texture,width,height});
+    }
+    let name=origin.as_ref().map(|(_,f)|*f);
+    let prefix=match name{
+        Some(f)=>format!("Cockpit + {}",f.chars().take(90).collect::<String>()),
+        None=>format!("{}-cockpit-photo",&slug[..slug.len().min(64)]),
+    };
+    for n in 1..=999{
+        let name=if n==1{prefix.clone()}else{format!("{prefix} ({n})")};
+        let dest=root.join(&name);
+        if fs::symlink_metadata(&dest).is_ok(){continue;}
+        match fs::rename(stage.path(),&dest){
+            Ok(())=>return Ok(crate::cockpit::Template{name,path:dest.to_string_lossy().into(),texture,width,height}),
+            Err(_) if fs::symlink_metadata(&dest).is_ok()=>continue,
+            Err(e)=>return Err(err(e)),
+        }
+    }
+    Err("No free cockpit project folder name.".into())
 }

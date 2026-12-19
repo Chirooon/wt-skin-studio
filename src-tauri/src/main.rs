@@ -275,6 +275,52 @@ async fn read_skin_cockpit_texture(folder:String,slug:String,asset:String,bridge
     let data=tauri::async_runtime::spawn_blocking(move || cockpit_merge::edit_png(&cockpit_merge_root(&b)?,&folder,&slug,&asset)).await.map_err(|e|e.to_string())??;
     Ok(tauri::ipc::Response::new(data))
 }
+#[derive(serde::Deserialize)]
+#[serde(rename_all="camelCase")]
+struct ProjectLayout {asset:String,stock_width:u32,stock_height:u32,x:u32,y:u32,width:u32,height:u32}
+
+#[tauri::command]
+async fn read_cockpit_project(folder:String,slug:String,bridge:State<'_,Arc<Bridge>>)->Result<tauri::ipc::Response>{
+    let b=Arc::clone(bridge.inner());
+    let data=tauri::async_runtime::spawn_blocking(move || cockpit_merge::read_project(&cockpit_merge_root(&b)?,&folder,&slug)).await.map_err(|e|e.to_string())??;
+    Ok(tauri::ipc::Response::new(data))
+}
+
+#[tauri::command]
+async fn save_cockpit_project(request:tauri::ipc::Request<'_>,bridge:State<'_,Arc<Bridge>>)->Result<cockpit::Template>{
+    let headers=request.headers();
+    let get=|key:&str| headers.get(key).and_then(|v|v.to_str().ok()).ok_or_else(||format!("Missing {key}"));
+    let slug=get("x-aircraft")?.to_owned();
+    let mode=get("x-cockpit-mode")?.to_owned();
+    let folder=headers.get("x-exterior-folder").map(|v|v.to_str().map_err(|_|"Malformed skin folder header.".to_string()).and_then(decode_cockpit_folder)).transpose()?;
+    let layout=get("x-project-layout")?;
+    if layout.len()>16000{return Err("Too many placement regions.".into());}
+    let layout:Vec<ProjectLayout>=serde_json::from_str(layout).map_err(|e|e.to_string())?;
+    if layout.len()>96{return Err("Too many cockpit placements.".into());}
+    let tauri::ipc::InvokeBody::Raw(raw)=request.body() else{return Err("Missing cockpit project data.".into());};
+    if raw.len()>192*1024*1024{return Err("Cockpit project data is too large.".into());}
+    let mut offset=0usize;
+    let mut masks=Vec::new();
+    for l in layout{
+        if !cockpit::valid_slug(&l.asset)||l.stock_width>8192||l.stock_height>8192||l.x>=l.stock_width||l.y>=l.stock_height||
+            l.width==0||l.height==0||l.width>l.stock_width-l.x||l.height>l.stock_height-l.y{
+            return Err("Invalid projected cockpit region.".into());
+        }
+        let limit=offset+(l.width as usize)*(l.height as usize)*4;
+        let rgba=raw.get(offset..limit).ok_or("Truncated cockpit preview data.")?.to_vec();
+        offset=limit;
+        masks.push(cockpit::Mask{asset:l.asset,stock_width:l.stock_width,stock_height:l.stock_height,x:l.x,y:l.y,width:l.width,height:l.height,rgba});
+    }
+    let project=raw[offset..].to_vec();
+    let b=Arc::clone(bridge.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let skins=cockpit_merge_root(&b)?;
+        let game=skins.parent().ok_or("Live game not found.")?.to_owned();
+        std::thread::Builder::new().name("cockpit-project-save".into()).stack_size(16*1024*1024)
+            .spawn(move || cockpit_merge::save_project(&game,&skins,folder.as_deref(),&slug,&mode,masks,project))
+            .map_err(|e|e.to_string())?.join().map_err(|_|"The edited cockpit could not be saved.")?
+    }).await.map_err(|e|e.to_string())?
+}
 fn cockpit_merge_root(b:&Bridge)->Result<PathBuf>{
     let nonce=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e|e.to_string())?.as_nanos();
     let value=b.send(&format!("cockpit-merge-{nonce}"),"folder",json!({"create":false,"target":"live"}),None)?;
@@ -295,7 +341,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(Arc::new(Bridge::default()))
-        .invoke_handler(tauri::generate_handler![request,request_progress,show_userskins,show_skin_folder,show_post,open_project_page,create_cockpit_template,open_cockpit_preview,save_cockpit_photo,list_cockpit_merge_options,merge_cockpit_skin,inspect_skin_cockpit,read_skin_cockpit_texture])
+        .invoke_handler(tauri::generate_handler![request,request_progress,show_userskins,show_skin_folder,show_post,open_project_page,create_cockpit_template,open_cockpit_preview,save_cockpit_photo,list_cockpit_merge_options,merge_cockpit_skin,inspect_skin_cockpit,read_skin_cockpit_texture,read_cockpit_project,save_cockpit_project])
         .run(tauri::generate_context!())
         .expect("error while running WT Skin Studio");
 }

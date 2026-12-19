@@ -1,4 +1,4 @@
-export type Vehicle={slug:string; name:string; country:string; vehicle_type:string; vehicle_class:string; skin_count:number};
+export type Vehicle={slug:string; name:string; country:string; vehicle_type:string; vehicle_class:string; skin_count:number; game_update?:string; live_indexed?:boolean};
 
 export const nations:Record<string,string>={
   usa:'USA',germany:'Germany',ussr:'USSR',britain:'Great Britain',japan:'Japan',
@@ -11,7 +11,7 @@ const classIcons:Record<string,string>={
   medium_tank:'tank_medium',light_tank:'tank_light',heavy_tank:'tank_heavy',tank_destroyer:'tank_destroyer',spaa:'tank_aa',
   destroyer:'destroyer',frigate:'frigate',battleship:'battleship',battlecruiser:'battlecruiser',
   light_cruiser:'light_cruiser',heavy_cruiser:'heavy_cruiser',torpedo_boat:'boat',gun_boat:'boat',
-  heavy_boat:'boat',armored_boat:'boat',naval_ferry_barge:'barge',barge:'barge',minelayer:'boat'
+  submarine:'submarine',heavy_boat:'boat',armored_boat:'boat',naval_ferry_barge:'barge',barge:'barge',minelayer:'boat'
 };
 const typeIcons:Record<string,string>={aircraft:'fighter',helicopter:'attack_copter',tank:'tank_medium',ship:'destroyer'};
 const wiki='https://wiki.warthunder.com/static/';
