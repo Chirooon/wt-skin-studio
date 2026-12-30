@@ -8,7 +8,8 @@
 - **Custom Windows setup.** A fully branded dark installer with install, update and repair screens. Existing settings and War Thunder skins stay in place.
 - **3D aircraft preview and cockpit photos.** Rotate and inspect supported aircraft skins, including the underside. Place up to four cockpit photos, then adjust or remove them individually.
 - **Browse and manage skins.** Compare two WT Live galleries; filter by vehicle, source or size; import usable files from incomplete packs; review the target folders before removal.
-- **Updates and New Year greeting.** Verified GitHub updates are available from the title bar when a newer stable release exists. TarmacWT shows a New Year greeting the first time you open it in 2027.
+- **Updates.** Verified GitHub updates are available from the title bar when a newer stable release exists.
+- Added a New Year’s Easter egg.
 
 ### Download
 

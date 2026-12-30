@@ -28,6 +28,7 @@ Update failed. Check your connection or download the installer from GitHub.|Не
 Save your work first. TarmacWT will close after verification, replace this version and reopen.|Сначала сохраните изменения. После проверки TarmacWT закроется, обновится и снова откроется.
 TarmacWT updates and a New Year greeting|Обновления TarmacWT и новогоднее поздравление
 When a new version is available, choose the update in the title bar to review it and install it from GitHub.|Когда появится новая версия, нажмите на уведомление в заголовке окна, чтобы прочитать описание и установить обновление с GitHub.
+Added a New Year’s Easter egg.|Добавлен новогодний сюрприз.
 Happy New Year!|С Новым годом!
 Every time you put a photo in a cockpit, you make a little corner of the game your own. Thanks for letting me be part of that. I hope 2027 brings you good friends, clear skies and plenty of time to fly.|Каждый раз, когда вы ставите фото в кабину, маленький уголок игры становится вашим. Спасибо, что позволили мне стать частью этого. Желаю вам в 2027 году верных друзей, ясного неба и побольше времени для полётов!
 Back to the hangar|Вернуться в ангар

@@ -18,6 +18,7 @@ export const since4010:Note[]=[
   {tag:'v4.5.0',date:'2026-12-30',title:'TarmacWT — Final release',lines:[
     'WT Skin Studio is now TarmacWT, with a new layered-skin icon, charcoal and ivory styling and a custom Windows installer.',
     'The title bar offers verified updates from GitHub.',
+    'Added a New Year’s Easter egg.',
     'Open 3D preview in Browse or Installed to inspect a skin on a supported aircraft. Rotate the model or jump to the underside view.',
     'Upload up to four cockpit photos, one at a time. Use the × beside any filename to remove just that photo, even before placing it.',
     'Compare two WT Live galleries side by side. Filter installed skins by vehicle or source and sort by size.',
