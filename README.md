@@ -4,17 +4,21 @@
 
 **Skins & Cockpits for War Thunder**
 
-**WT Skin Studio is now TarmacWT. Version 4.5.0 is the final release.**
-
-I started WT Skin Studio to make it easier to find and install War Thunder skins. I especially enjoyed building the cockpit editor. There’s something special about seeing a photo you picked sitting beside the instruments in a plane you fly all the time.
-
-It’s been a pleasure working on TarmacWT, and this feels like the right time to wrap it up. Thank you to everyone who shared a skin, reported a bug, or simply gave Studio a try. I hope you have as much fun making your vehicles your own as I had building TarmacWT.
-
-— [Chirooon](https://github.com/Chirooon)
+**WT Skin Studio is now TarmacWT.** I’m wrapping up the project with **4.5.0**, the last version I’ll publish.
 
 **[Download TarmacWT 4.5.0 for Windows x64](https://github.com/Chirooon/wt-skin-studio/releases/download/v4.5.0/TarmacWT-4.5.0-windows-x64-setup.exe)** · [Final release notes](https://github.com/Chirooon/wt-skin-studio/releases/tag/v4.5.0)
 
-TarmacWT is a free desktop app for browsing community skins for aircraft, tanks and other vehicles. Compare liveries side by side, turn a plane over in 3D to check the paint under its wings, or place up to four photos in a supported cockpit.
+## A note from me
+
+I started WT Skin Studio because I wanted an easier way to try out skins in War Thunder. Somewhere along the way I ended up working on how to fit a tiny photo between the gauges in a cockpit. I loved that part.
+
+I’m still curious, though. What did you put in there? I like to think at least one of you flew into battle with a picture of your cat on the dash.
+
+I’ve had a lot of fun building TarmacWT, and I’m happy to leave it here. Thanks to everyone who told me when something broke or showed me a skin they made. And if you just used it quietly and we never spoke, I’m glad you were here too.
+
+See you in the skies.
+
+— [Chirooon](https://github.com/Chirooon)
 
 ## Browse skins and preview aircraft
 
@@ -56,7 +60,7 @@ Use **About → Preview New Year** to try the greeting. Previewing it keeps the 
 
 ## Make your own version
 
-You’re welcome to modify TarmacWT however you like and publish your own version. **If you republish the project or a modified version, credit the original project and its author.** Please include a visible credit like this in your publication and link back to this repository.
+If there’s a feature you always wanted, feel free to build it. You’re welcome to change TarmacWT however you like and share your version. **If you republish the project or a modified version, please credit me and link back to the original project.** A visible line like this will do.
 
 > Based on [WT Skin Studio](https://github.com/Chirooon/wt-skin-studio) by [Chirooon](https://github.com/Chirooon).
 
