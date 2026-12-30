@@ -56,8 +56,6 @@ If TarmacWT misses your War Thunder installation, select the game folder in **Se
 
 TarmacWT installs skins in the Live game’s `UserSkins` folder by default. You can switch to Dev or copy skins between builds. In **Installed**, filter by vehicle or source and sort by size. Check the build and folder names before confirming removal, since TarmacWT deletes the whole selected folder.
 
-Use **About → Preview New Year** to try the greeting. Previewing it keeps the automatic first launch greeting for 2027 available.
-
 ## Make your own version
 
 If there’s a feature you always wanted, feel free to build it. You’re welcome to change TarmacWT however you like and share your version. **If you republish the project or a modified version, please credit me and link back to the original project.** A visible line like this will do.

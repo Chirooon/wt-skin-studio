@@ -44,23 +44,19 @@ function fireworks(canvas:HTMLCanvasElement){
 }
 
 export function setupNewYear(){
+  const launchedAt=new Date();
   const dialog=document.querySelector<HTMLDialogElement>('#new-year')!;
-  const preview=document.getElementById('new-year-preview')!;
-  function show(after?:()=>void){
-    if(dialog.open)return false;
-    dialog.showModal();
-    const stop=fireworks(dialog.querySelector('canvas')!);
-    dialog.onclose=()=>{stop();after?.();};
-    return true;
-  }
-  preview.onclick=()=>show();
   return {
     maybeShow(after:()=>void){
+      if(dialog.open)return false;
       try{
-        if(!shouldCelebrate(new Date(),localStorage.getItem(key)==='shown'))return false;
+        if(!shouldCelebrate(launchedAt,localStorage.getItem(key)==='shown'))return false;
       }catch{return false;}
-      if(!show(after))return false;
+
+      dialog.showModal();
       try{localStorage.setItem(key,'shown');}catch{/* Storage is optional. */}
+      const stop=fireworks(dialog.querySelector('canvas')!);
+      dialog.onclose=()=>{stop();after();};
       return true;
     },
   };
