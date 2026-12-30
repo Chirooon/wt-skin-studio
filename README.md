@@ -4,13 +4,17 @@
 
 **Skins & Cockpits for War Thunder**
 
-TarmacWT (formerly WT Skin Studio) is a free, independent desktop app made by a War Thunder player, for War Thunder players. Browse community skins for aircraft, tanks and other vehicles, compare liveries and put your own photos inside supported aircraft cockpits.
+**WT Skin Studio is now TarmacWT. Version 4.5.0 is the final release.**
 
-> Based on [WT Skin Studio](https://github.com/Chirooon/wt-skin-studio) by [Chirooon](https://github.com/Chirooon).
+I started WT Skin Studio to make it easier to find and install War Thunder skins. I especially enjoyed building the cockpit editor. There’s something special about seeing a photo you picked sitting beside the instruments in a plane you fly all the time.
 
-Use **About → Preview New Year** to try the greeting. Previewing it keeps the automatic first launch greeting for 2027 available.
+It’s been a pleasure working on TarmacWT, and this feels like the right time to wrap it up. Thank you to everyone who shared a skin, reported a bug, or simply gave Studio a try. I hope you have as much fun making your vehicles your own as I had building TarmacWT.
 
-[Download the final 4.5.0 Windows installer](https://github.com/Chirooon/wt-skin-studio/releases/tag/v4.5.0)
+— [Chirooon](https://github.com/Chirooon)
+
+**[Download TarmacWT 4.5.0 for Windows x64](https://github.com/Chirooon/wt-skin-studio/releases/download/v4.5.0/TarmacWT-4.5.0-windows-x64-setup.exe)** · [Final release notes](https://github.com/Chirooon/wt-skin-studio/releases/tag/v4.5.0)
+
+TarmacWT is a free desktop app for browsing community skins for aircraft, tanks and other vehicles. Compare liveries side by side, turn a plane over in 3D to check the paint under its wings, or place up to four photos in a supported cockpit.
 
 ## Browse skins and preview aircraft
 
@@ -47,6 +51,8 @@ Run the unsigned TarmacWT installer on Windows 10 or 11 (x64). The custom instal
 If TarmacWT misses your War Thunder installation, select the game folder in **Settings**. The installer includes the app’s Python backend.
 
 TarmacWT installs skins in the Live game’s `UserSkins` folder by default. You can switch to Dev or copy skins between builds. In **Installed**, filter by vehicle or source and sort by size. Check the build and folder names before confirming removal, since TarmacWT deletes the whole selected folder.
+
+Use **About → Preview New Year** to try the greeting. Previewing it keeps the automatic first launch greeting for 2027 available.
 
 ## Make your own version
 
