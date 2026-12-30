@@ -1,6 +1,9 @@
-# WT Skin Studio: updates since 4.0.10
+# TarmacWT changelog
 
 ## 4.5.0 · Final release (2026-12-30)
+
+- WT Skin Studio is now TarmacWT: folded-layer logo, warm charcoal/ivory theme and a fully custom dark Windows installer.
+- Setup supports new install, in-place update and repair; verified GitHub updates and the 2027 greeting are included.
 
 - Each cockpit photo now has an × beside its filename. Remove a misplaced photo or cancel an upload before placement. The other photos keep their adjustments.
 - Switching photos while one still needs placement keeps Add photo disabled until you place or remove it.

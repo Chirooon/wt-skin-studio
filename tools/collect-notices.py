@@ -1,10 +1,11 @@
 """Collect upstream notice text from the installed build toolchain; no network."""
-import csv, hashlib, importlib.metadata as md, io, json, ssl, sys, tomllib, zipfile
+import csv, hashlib, importlib.metadata as md, io, json, os, ssl, sys, tomllib, zipfile
 from pathlib import Path
 root=Path(__file__).resolve().parents[1]
+build_root=Path(os.environ.get('TARMACWT_BUILD_ROOT',str(root)))
 release=root/'Release'
 version=json.loads((root/'src-tauri/tauri.conf.json').read_text(encoding='utf-8'))['version']
-installer=release/f'WT-Skin-Studio-{version}-windows-x64-setup.exe'
+installer=release/f'TarmacWT-{version}-windows-x64-setup.exe'
 if not installer.is_file(): raise SystemExit('Build or stage the current installer first.')
 target=release/'Third-Party-Notices.zip'
 temp=target.with_suffix('.tmp')
@@ -27,9 +28,9 @@ with zipfile.ZipFile(temp,'w',compression=zipfile.ZIP_DEFLATED) as z:
   entry(z,'python-packages',name,d.version,d.metadata.get('License-Expression') or 'See package license',paths)
  entry(z,'runtime','CPython',sys.version.split()[0],'PSF and bundled components',notices(Path(sys.base_prefix)))
  for name in ('@tauri-apps/api','@tauri-apps/plugin-dialog','three'):
-  d=root/'node_modules'/name; data=json.loads((d/'package.json').read_text(encoding='utf-8'))
+  d=build_root/'node_modules'/name; data=json.loads((d/'package.json').read_text(encoding='utf-8'))
   entry(z,'javascript',name,data['version'],data.get('license','See package license'),notices(d))
- bases=(*list((root/'.toolchain/cargo/registry/src').glob('*')),*list((Path.home()/'.cargo/registry/src').glob('*')))
+ bases=(*list((build_root/'.toolchain/cargo/registry/src').glob('*')),*list((Path.home()/'.cargo/registry/src').glob('*')))
  lock=tomllib.loads((root/'src-tauri/Cargo.lock').read_text(encoding='utf-8'))
  for dep in lock['package']:
   if not dep.get('source','').startswith('registry+'): continue
@@ -42,9 +43,10 @@ with zipfile.ZipFile(temp,'w',compression=zipfile.ZIP_DEFLATED) as z:
   entry(z,'cargo-lock',n,v,m.get('license') or 'See crate license file',fs)
  z.write(root/'public/sounds/CREDITS.md','audio/CREDITS.md')
  z.write(root/'public/sounds/LICENSE.txt','audio/LICENSE.txt')
+ z.write(root/'src-tauri/installer/LICENSE-Tauri.txt','installer/LICENSE-Tauri.txt')
  report=io.StringIO(); w=csv.writer(report);w.writerow(('ecosystem','component','version','declared license or status','notice files included'));w.writerows(index)
  z.writestr('COMPONENT-INVENTORY.csv',report.getvalue())
- z.writestr('README.txt',f'''WT Skin Studio {version} | third-party notice collection
+ z.writestr('README.txt',f'''TarmacWT {version} | third-party notice collection
 
 Includes cross-platform lockfile entries and installed build-time packages;
 not every entry is shipped. Local upstream notices are copied where available.

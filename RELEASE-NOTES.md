@@ -1,14 +1,19 @@
 ## WT Skin Studio 4.5.0 — Final
 
-This is my last release of WT Skin Studio. I’ve really enjoyed building it. Now you can check the paint under the wings and put a picture beside the instruments in the same session. It feels like the right time to call it finished. Thanks for spending some of your time with it.
+**WT Skin Studio is now TarmacWT.** This is the final release, with a new name, icon and charcoal/ivory interface. It is still the same independent project made by a War Thunder player, for War Thunder players. Thank you to everyone who shared a skin, reported a bug or simply gave it a try.
 
-### What changed since 4.2.0
+### What's new
 
-- **3D aircraft preview.** Open a skin in Browse or Installed, rotate the aircraft, zoom in or switch to a preset view. You can download the skin or edit the cockpit from the viewer.
-- **Cockpit photos.** Upload and place up to four photos, one at a time. The new × beside each filename removes just that photo, even before placement. The others keep their positions and adjustments.
-- **Side-by-side comparison.** Pick two WT Live galleries to compare. Zoom or rotate individual images, then filter your installed skins by vehicle or source and sort by size.
-- **Downloads and cleanup.** Temporary download failures retry automatically. Studio can import usable files from incomplete packs and shows the folders, game build and total size before removal.
+- **TarmacWT redesign.** New folded-layer logo, app icons and a warm monochrome palette across the desktop app.
+- **Custom Windows setup.** A fully branded dark installer with install, update and repair screens. Existing settings and War Thunder skins stay in place.
+- **3D aircraft preview and cockpit photos.** Rotate and inspect supported aircraft skins, including the underside. Place up to four cockpit photos, then adjust or remove them individually.
+- **Browse and manage skins.** Compare two WT Live galleries; filter by vehicle, source or size; import usable files from incomplete packs; review the target folders before removal.
+- **Updates and New Year greeting.** Verified GitHub updates are available from the title bar when a newer stable release exists. The 2027 greeting can be previewed from About.
 
-Aircraft previews need a matching local model and supported textures. To install on Windows x64, download the unsigned setup file below.
+### Download
 
-Feel free to modify and republish Studio. Any new publication must credit [Chirooon](https://github.com/Chirooon/wt-skin-studio) and link to the original project.
+For Windows 10 or 11 (x64), download **TarmacWT-4.5.0-windows-x64-setup.exe** below. The installer is unsigned. The older WT-Skin-Studio-4.5.0-windows-x64-setup.exe filename points to the same final build for existing download links.
+
+Aircraft previews require a matching local War Thunder model and supported textures. Source code and third-party notices are included. The public package uses the redistributable CC0 sound cues.
+
+Feel free to modify and republish the project, with visible credit to [Chirooon](https://github.com/Chirooon/wt-skin-studio) and a link back to the original repository.

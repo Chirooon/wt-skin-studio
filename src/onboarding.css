@@ -1,7 +1,7 @@
 .wt-tour{
   position:fixed;inset:0;box-sizing:border-box;width:100%;height:100%;
   max-width:none;max-height:none;margin:0;padding:0;border:0;overflow:hidden;
-  color:var(--ink,#edeef0);background:transparent;box-shadow:none;border-radius:0;
+  color:var(--ink,#f3efe5);background:transparent;box-shadow:none;border-radius:0;
 }
 .wt-tour[open]{animation:none}
 .wt-tour::backdrop{background:transparent;animation:none}
@@ -19,9 +19,9 @@
 .wt-tour-card{
   position:absolute;box-sizing:border-box;width:min(342px,calc(100vw - 28px));
   max-height:calc(100vh - 28px);overflow:auto;padding:16px 18px 15px;
-  border:1px solid var(--line,#34373b);border-radius:8px;
-  background:var(--paper,#181a1d);box-shadow:0 12px 30px rgb(0 0 0 / 27%);
-  color:var(--ink,#edeef0);font:inherit;
+  border:1px solid var(--line,#393b36);border-radius:8px;
+  background:var(--paper,#20221f);box-shadow:0 12px 30px rgb(0 0 0 / 27%);
+  color:var(--ink,#f3efe5);font:inherit;
 }
 .wt-tour-header,.wt-tour-footer,.wt-tour-actions{display:flex;align-items:center}
 .wt-tour-header,.wt-tour-footer{justify-content:space-between;gap:12px}
@@ -41,7 +41,7 @@
 }
 .wt-tour-footer .wt-tour-skip{padding-left:0;color:var(--muted)}
 .wt-tour-footer .wt-tour-back{border-color:var(--control-line)}
-.wt-tour-footer .wt-tour-next{background:var(--accent);color:#fff}
+.wt-tour-footer .wt-tour-next{background:var(--accent);color:#f3efe5}
 .wt-tour-footer button:hover{filter:brightness(1.13)}
 .wt-tour-footer button:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
 .wt-tour [hidden]{display:none}

@@ -1,0 +1,26 @@
+#new-year{
+  position:fixed;inset:0;width:100vw;height:100dvh;max-width:none;max-height:none;
+  margin:0;padding:0;border:0;border-radius:0;color:#f3efe5;text-align:center;
+  background:radial-gradient(ellipse at 50% 120%,#3a3b35 0%,transparent 47%),
+    radial-gradient(ellipse at 50% 35%,#30332d,#171a16 56%,#10120f);
+}
+#new-year[open]{display:grid;place-items:center;animation:none}
+#new-year canvas,#new-year::before{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#new-year::before{
+  content:"";opacity:.48;
+  background-image:radial-gradient(#e4dfd3 1px,transparent 1.3px),radial-gradient(#a8aca2 .7px,transparent 1px);
+  background-size:139px 123px,83px 97px;background-position:33px 40px,6px 6px;
+  mask-image:radial-gradient(ellipse,#0001 21%,#000);
+}
+.new-year-card{position:relative;padding:32px 22px;width:min(620px,96%);text-shadow:0 2px 24px #151715}
+#new-year h2{margin:0;font:italic 500 clamp(36px,6vw,82px)/1.15 Georgia,serif;color:#f3efe5}
+#new-year .year-number{display:block;font:600 clamp(96px,min(23vw,29vh),270px)/.98 Georgia,serif;letter-spacing:-.06em;padding-right:.06em;background:linear-gradient(#f7f3e8 8%,#ddd8cd 66%,#999a90);background-clip:text;color:transparent;text-shadow:none}
+#new-year p{max-width:435px;margin:26px auto 16px;font-size:clamp(15px,1.8vw,20px);line-height:1.55;color:#e9e4d8;text-wrap:pretty}
+#new-year .signature{display:block;font:italic 20px Georgia,serif;color:#d7d4cb}
+#new-year button{margin-top:30px;padding:10px 24px;background:#e9e4d8;color:#1c1e1b;border:0;border-radius:8px;font-weight:650}
+#new-year button:hover{background:#f7f3e8}
+#new-year button:focus-visible{outline:2px solid #f3efe5;outline-offset:5px}
+@media(prefers-reduced-motion:no-preference){
+  #new-year[open] .new-year-card{animation:year-arrives .85s ease-out both}
+  @keyframes year-arrives{from{opacity:0;transform:translateY(12px) scale(.96)}}
+}

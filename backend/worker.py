@@ -6,6 +6,7 @@ from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlparse, urljoin
 import requests
+from studio_update import install_update
 import legacy_core as old
 from skin_copy import copy_skin_folder, copy_skin_folders
 from skin_names import skin_folder_name
@@ -1169,6 +1170,9 @@ def vehicle_symbols():
         return ""
 
 def run(cmd,a,req):
+    if cmd=="install_studio_update":
+        install_update(a["tag"],a["current"],STATE/"updates")
+        return True
     if cmd=="ping":return {"runtime":"Original Python backend"}
     if cmd=="catalog":return get_catalog(bool(a.get("force")))
     if cmd=="hangar":return hangar(a.get("checkMatch") is True)

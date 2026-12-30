@@ -1,19 +1,19 @@
 :root {
-  --canvas: #121315;
-  --surface: #0e0f11;
-  --paper: #1c1e21;
-  --well: #26292e;
-  --line: #303338;
-  --control-line: #45494e;
-  --control-hover: #59595d;
-  --ink: #f0efed;
-  --muted: #b0b4ba;
-  --soft: #2a2d32;
-  --accent: #3e4148;
-  --highlight: #d6d7dc;
-  --focus: #efc682;
-  --sand: #efc682;
-  --selected: #352f27;
+  --canvas: #171917;
+  --surface: #121412;
+  --paper: #20221f;
+  --well: #292c28;
+  --line: #373a35;
+  --control-line: #53564f;
+  --control-hover: #656860;
+  --ink: #f3efe5;
+  --muted: #b6b5ad;
+  --soft: #2e312c;
+  --accent: #444640;
+  --highlight: #e6e1d7;
+  --focus: #e9e4d8;
+  --sand: #e9e4d8;
+  --selected: #353832;
   --danger: #ffa8a1;
 }
 .shell {grid-template-columns: 178px minmax(0,1fr);grid-template-rows: 41px minmax(0,1fr) auto;}
@@ -83,7 +83,7 @@ h1 {font-size: 23px;letter-spacing: -.025em;}
 .setting-switch:checked {background: #474950;border-color: #72747c;}
 #drop .link {color: var(--ink);}
 #drop.drag {border-color: #aaaeb7;}
-#drop .link:hover {color: #fff;}
+#drop .link:hover {color: #f3efe5;}
 .primary:hover:not(:disabled) {border-color: transparent;}
 .workspace-side :is(.navigation,.app-tools) button.selected .icon {color: var(--sand);}
 @media (prefers-reduced-motion: no-preference) {
@@ -110,13 +110,13 @@ input::placeholder { color: #a4a9b0; }
 .connection { font-size: 12px; }
 .connection i.online { background: #8bd1a3; }
 #browse .primary, .detail .primary, #installed .primary {
-  background: var(--sand); color: #241e15; border-color: transparent;
+  background: var(--sand); color: #1c1e1b; border-color: transparent;
 }
-:is(#browse, .detail, #installed) .primary:hover:not(:disabled) { background: #ffda9d; }
+:is(#browse, .detail, #installed) .primary:hover:not(:disabled) { background: #f7f3e8; }
 #pick-vehicle { min-height: 35px; padding-inline: 14px; }
 #browse .vehicle-pin[aria-pressed=true], #browse .ghost[aria-pressed=true],
 .view-toggle button.active, .detail .ghost[aria-pressed=true] {
-  color: var(--sand); background: var(--selected); border-color: #907651;
+  color: var(--sand); background: var(--selected); border-color: #777a70;
 }
 .style-control.is-filtered select { border-color: var(--sand); }
 .catalog-controls, .library-controls {
@@ -144,10 +144,10 @@ input::placeholder { color: #a4a9b0; }
 .card-actions .install:not(.btn-delete):hover:enabled { background: var(--sand); color: var(--surface); }
 .photo-count, .compare-mark {
   pointer-events: none; position: absolute; left: 9px; display: flex; align-items: center;
-  gap: 5px; padding: 4px 7px; color: #fff; background: #101113dc; border-radius: 5px;
+  gap: 5px; padding: 4px 7px; color: #f3efe5; background: #151715dc; border-radius: 5px;
 }
 .photo-count { bottom: 8px; font-size: 11px; }
-.compare-mark { top: 8px; height: 30px; border: 1px solid #fff5; }
+.compare-mark { top: 8px; height: 30px; border: 1px solid #f3efe55; }
 .picked .compare-mark { background: var(--sand); color: var(--surface); }
 .card.picked { border-color: var(--sand); background: var(--selected); }
 @container (max-width: 680px) {
@@ -223,7 +223,7 @@ input::placeholder { color: #a4a9b0; }
 .installed-toolbar { border: 0; background: var(--canvas); padding-block: 0 6px; min-height: 36px; }
 .installed-check, .installed-select-all input { accent-color: var(--sand); cursor: pointer; }
 .installed-row { scroll-margin-block: 120px 10px; }
-.installed-row.is-selected { border-color: #9e845c; background: var(--selected); }
+.installed-row.is-selected { border-color: #878a7f; background: var(--selected); }
 .installed-title { font-size: 15px; }
 .installed-size { font-size: 12px; }
 .installed-art .gallery-zoom { overflow: hidden; }

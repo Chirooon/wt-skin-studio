@@ -17,7 +17,23 @@ export function changeLanguage(value: AppLanguage) {
 }
 
 const translations = new Map(
-  `Clear filters|Сбросить фильтры
+  `Update available|Доступно обновление
+New version|Новая версия
+Installed version|Установленная версия
+Download and install|Скачать и установить
+Downloading…|Загрузка…
+Downloading and verifying the installer…|Загрузка и проверка установщика…
+Wait for your current task to finish, then try again.|Дождитесь окончания текущей операции и повторите попытку.
+Update failed. Check your connection or download the installer from GitHub.|Не удалось обновить приложение. Проверьте соединение или скачайте установщик с GitHub.
+Save your work first. TarmacWT will close after verification, replace this version and reopen.|Сначала сохраните изменения. После проверки TarmacWT закроется, обновится и снова откроется.
+TarmacWT updates and a New Year greeting|Обновления TarmacWT и новогоднее поздравление
+When a new version is available, choose the update in the title bar to review it and install it from GitHub.|Когда появится новая версия, нажмите на уведомление в заголовке окна, чтобы прочитать описание и установить обновление с GitHub.
+Open About and choose Preview New Year to replay the 2027 greeting.|Чтобы снова увидеть поздравление с 2027 годом, откройте «О программе» и нажмите «Показать поздравление».
+Preview New Year|Показать поздравление
+Happy New Year!|С Новым годом!
+Every time you put a photo in a cockpit, you make a little corner of the game your own. Thanks for letting me be part of that. I hope 2027 brings you good friends, clear skies and plenty of time to fly.|Каждый раз, когда вы ставите фото в кабину, маленький уголок игры становится вашим. Спасибо, что позволили мне стать частью этого. Желаю вам в 2027 году верных друзей, ясного неба и побольше времени для полётов!
+Back to the hangar|Вернуться в ангар
+Clear filters|Сбросить фильтры
 Final release|Последняя версия
 Open 3D preview in Browse or Installed to inspect a skin on a supported aircraft. Rotate the model or jump to the underside view.|Откройте «3D-просмотр» в обзоре или установленных камуфляжах. Вращайте модель самолёта или выберите вид снизу.
 Upload up to four cockpit photos, one at a time. Use the × beside any filename to remove just that photo, even before placing it.|Добавьте в кабину до четырёх фотографий по одной. Нажмите × рядом с именем файла, чтобы убрать фотографию ещё до размещения.
@@ -64,7 +80,7 @@ The selection changed. Rescan and try again.|Список изменился. О
 Retry|Повторить
 Connected, but no vehicle detected|Игра подключена, но техника не определена
 Check localhost:8111 for the vehicle name. If it’s missing, restart War Thunder and return to the hangar.|Проверьте название техники на localhost:8111. Если его нет, перезапустите War Thunder и вернитесь в ангар.
-War Thunder reports a vehicle that Studio could not match. Refresh the catalog in Settings or choose a vehicle manually.|Игра передаёт неизвестный ID. Обновите каталог в настройках или выберите технику вручную.
+War Thunder reports a vehicle that TarmacWT could not match. Refresh the catalog in Settings or choose a vehicle manually.|Игра передаёт неизвестный ID. Обновите каталог в настройках или выберите технику вручную.
 No vehicle ID was found. If localhost:8111 also shows no vehicle, restart War Thunder and return to the hangar.|ID техники не найден. Если и на localhost:8111 нет техники, перезапустите War Thunder и вернитесь в ангар.
 Check again|Проверить ещё раз
 Could not open localhost:8111|Не удалось открыть localhost:8111
@@ -113,13 +129,13 @@ Open this skin in the Live cockpit editor|Открыть этот камуфля
 Cockpit origin|Источник камуфляжа кабины
 All origins|Все источники
 Self-made|Свои
-Downloaded via Studio|Скачано через Studio
+Downloaded via TarmacWT|Скачано через TarmacWT
 Other local skins|Другие локальные камуфляжи
 Stock templates|Стандартные шаблоны
 Stock template|Стандартный шаблон
 Other local|Другие локальные
 No cockpit skins match these filters.|Нет камуфляжей кабины, подходящих под эти фильтры.
-Studio sounds|Звуки Studio
+TarmacWT sounds|Звуки TarmacWT
 Play sounds for downloads, installs, cockpit exports and merges.|Звуки для загрузок, установки, экспорта и объединения камуфляжей.
 Success|Успешно
 Selected:|Выбрано:
@@ -141,7 +157,7 @@ Merge skins|Объединение камуфляжей
 Combine a cockpit and exterior for the same aircraft.|Объедините камуфляж кабины и внешний камуфляж для одного самолёта.
 Cockpit skin|Камуфляж кабины
 Exterior skin|Внешний камуфляж
-Use a cockpit export from Studio.|Выберите камуфляж кабины, экспортированный из Studio.
+Use a cockpit export from TarmacWT.|Выберите камуфляж кабины, экспортированный из TarmacWT.
 Only skins for the same aircraft are listed.|Показаны только камуфляжи для того же самолёта.
 Saves a new skin in War Thunder Live. The originals stay unchanged.|Новый камуфляж появится в папке UserSkins основной игры. Оригиналы не изменятся.
 Open Live UserSkins|Открыть UserSkins основной игры
@@ -274,8 +290,8 @@ Both Live and Dev game folders must be detected.|Нужны папки осно�
 Select camouflage folders to copy.|Выберите папки камуфляжей для копирования.
 Existing camouflage folders will not be overwritten.|Существующие папки камуфляжей не будут перезаписаны.
 Version 4.0.10|Версия 4.0.10
-A desktop manager for War Thunder community camouflages.|Приложение для установки камуфляжей War Thunder.
-WT Skin Studio is an independent project. War Thunder and WT Live are operated by Gaijin Entertainment.|WT Skin Studio — независимый проект. War Thunder и WT Live принадлежат Gaijin Entertainment.
+Skins & Cockpits for War Thunder|Камуфляжи и кабины для War Thunder
+TarmacWT is based on WT Skin Studio by Chirooon. War Thunder and WT Live are operated by Gaijin Entertainment.|TarmacWT создан на основе WT Skin Studio от Chirooon. War Thunder и WT Live принадлежат Gaijin Entertainment.
 Starting the app…|Запуск приложения…
 Import a skin|Импорт камуфляжа
 Import folder|Импорт папки

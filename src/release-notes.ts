@@ -7,7 +7,7 @@ const lifetime=6*60*60*1000;
 type Note={tag:string,title:string,lines:string[],highlight?:string,date?:string};
 type ReleaseCache={time:number,notes:Note[]};
 type Destination='project'|'releases'|'version';
-type Options={version:string,desktop:boolean,open:(page:Destination,tag?:string)=>Promise<void>,translate:(line:string)=>string};
+type Options={version:string,desktop:boolean,install:(tag:string)=>Promise<void>,open:(page:Destination,tag?:string)=>Promise<void>,translate:(line:string)=>string};
 const known:Note[]=[
   {tag:'v4.0.10',date:'2026-12-11',title:'Skins on Live and Dev',lines:['Pick which game gets new skins. Live is still the default.','Copy selected skins between Live and Dev without replacing your existing copies.','New folders use the skin title instead of a generic vehicle name.']},
   {tag:'v4.0.9',date:'2026-12-06',title:'Simpler skin removal',lines:['Removing a skin frees the space right away. There is no Undo.','Removing everything still asks you to confirm first.']},
@@ -15,7 +15,9 @@ const known:Note[]=[
   {tag:'v4.0.5',date:'2026-12-04',title:'Find and pin your vehicles',lines:['Pin the vehicles you use most. Recent choices are easy to find again.','The picker only loads previews when you search.']},
 ];
 export const since4010:Note[]=[
-  {tag:'v4.5.0',date:'2026-12-30',title:'Final release',lines:[
+  {tag:'v4.5.0',date:'2026-12-30',title:'TarmacWT — Final release',lines:[
+    'WT Skin Studio is now TarmacWT, with a new layered-skin icon, charcoal and ivory styling and a custom Windows installer.',
+    'The title bar offers verified updates from GitHub. Preview the 2027 greeting in About.',
     'Open 3D preview in Browse or Installed to inspect a skin on a supported aircraft. Rotate the model or jump to the underside view.',
     'Upload up to four cockpit photos, one at a time. Use the × beside any filename to remove just that photo, even before placing it.',
     'Compare two WT Live galleries side by side. Filter installed skins by vehicle or source and sort by size.',
@@ -93,9 +95,15 @@ export function setupReleaseNotes(options:Options){
   const button=byId<HTMLButtonElement>('release-notes-button'), dialog=byId<HTMLDialogElement>('release-notes-dialog');
   const list=byId('release-notes-list'), dot=byId('release-notes-dot'), state=byId('release-notes-state');
   const checkButton=byId<HTMLButtonElement>('release-notes-check');
+  const notice=byId<HTMLButtonElement>('update-notice');
+  const panel=byId('update-panel'), label=byId('update-version'), message=byId('update-message');
+  const install=byId<HTMLButtonElement>('update-install');
+  const close=byId<HTMLButtonElement>('release-notes-close');
   const tr=options.translate;
+  let installing=false,updateError='';
   const initial=read<unknown>(cacheKey,null);
   let cache:ReleaseCache=eligibleCache(initial)?initial:{time:0,notes:[]};
+  const available=()=>cache.notes.find(note=>compare(note.tag,options.version)>0);
   let checked=Boolean(cache.time),checking=false,failed=false,contentSignature='';
   const node=<K extends keyof HTMLElementTagNameMap>(tag:K,cls:string,value='')=>{
     const n=document.createElement(tag);n.className=cls;n.textContent=value;return n;
@@ -115,13 +123,23 @@ export function setupReleaseNotes(options:Options){
       notes.set(note.tag,{...note,date});
     }
     const entries=[...notes.values()].sort((a,b)=>compare(b.tag,a.tag));
-    const newest=cache.notes.find(note=>compare(note.tag,options.version)>0);
+    const newest=available();
+    notice.hidden=panel.hidden=!options.desktop||!newest;
+    if(newest){
+      notice.textContent=tr('Update available')+' · '+newest.tag;
+      label.textContent=tr('New version')+' '+newest.tag+'  ·  '+tr('Installed version')+' '+options.version;
+      message.textContent=tr(installing?'Downloading and verifying the installer…':updateError||
+        'Save your work first. Studio will close after verification, replace this version and reopen.');
+      install.textContent=tr(installing?'Downloading…':'Download and install');
+      install.disabled=checking||installing;
+    }
+    close.disabled=installing;
     if(newest&&dialog.open)write(seenKey,newest.tag);
     const seen=read(seenKey,'');
     dot.hidden=!newest||seen===newest.tag;
     button.title=tr(dot.hidden?'Release notes':'A new version is available');
     checkButton.hidden=!options.desktop;
-    checkButton.disabled=checking;
+    checkButton.disabled=checking||installing;
     state.textContent=tr(checking?'Checking GitHub…':failed?'Could not check GitHub. Saved notes are still here.':newest?'A new version is available.':checked?'You have the latest release.':'');
     const published=new Set([...cache.notes.map(note=>note.tag),...known.map(note=>note.tag),'v4.1.0']);
     const signature=JSON.stringify([entries,[...published]]);
@@ -131,7 +149,6 @@ export function setupReleaseNotes(options:Options){
     const expanded=new Set(Array.from(dialog.open?previous?.querySelectorAll<HTMLDetailsElement>('details[open]')??[]:[]).map(el=>el.dataset.version));
     const previousSummary=document.activeElement?.closest<HTMLElement>('.release-entry-heading')?.parentElement?.dataset.version;
     const history=node('section','release-history');
-    history.append(node('h3','release-section-heading',tr('Updates since 4.0.10')));
     for(const [index,note] of entries.entries()){
       if(note.tag==='v4.0.10')history.append(node('h3','release-section-heading release-older',tr('Earlier releases')));
       const entry=node('details','release-entry');
@@ -169,8 +186,8 @@ export function setupReleaseNotes(options:Options){
     if(previousSummary)history.querySelector<HTMLElement>('[data-version="'+previousSummary+'"] summary')?.focus();
   }
   async function check(force=false){
-    if(!options.desktop||checking||(!force&&Date.now()-cache.time<lifetime))return;
-    checking=true;failed=false;render();
+    if(!options.desktop||installing||checking||(!force&&Date.now()-cache.time<lifetime))return;
+    checking=true;failed=false;updateError='';render();
     try{
       const answer=await fetch(endpoint,{credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',signal:AbortSignal.timeout(6000)});
       if(!answer.ok)throw Error('Release lookup failed');
@@ -186,8 +203,24 @@ export function setupReleaseNotes(options:Options){
     if(!dialog.open){dialog.showModal();render();}
     void check();
   };
-  byId('release-notes-close').onclick=()=>dialog.close();
+  notice.onclick=()=>button.click();
+  dialog.addEventListener('cancel',e=>{if(installing)e.preventDefault();});
+  close.onclick=()=>dialog.close();
+  install.onclick=async()=>{
+    const note=available();
+    if(!options.desktop||!note||installing||checking)return;
+    installing=true;updateError='';render();
+    try{await options.install(note.tag);}
+    catch(error){
+      installing=false;
+      updateError=error instanceof Error&&error.message==='busy'?'Wait for your current task to finish, then try again.':
+        'Update failed. Check your connection or download the installer from GitHub.';
+      render();
+    }
+  };
   checkButton.onclick=()=>void check(true);
   render();
-  return ()=>void check();
+  if(options.desktop)window.setInterval(()=>{if(!document.hidden)void check();},lifetime);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)void check();});
+  return ()=>void check(true);
 }

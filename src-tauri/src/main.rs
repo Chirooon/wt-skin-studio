@@ -103,7 +103,7 @@ impl Bridge {
             }
         }
         loop {
-            let time = if matches!(cmd, "copy_skins" | "copy_selected_skins" | "import" | "download") { 3600 } else { 100 };
+            let time = if matches!(cmd, "copy_skins" | "copy_selected_skins" | "import" | "download" | "install_studio_update") { 3600 } else { 100 };
             match rx.recv_timeout(Duration::from_secs(time)) {
                 Ok(msg) => {
                     if let Some(event) = msg.get("event") {
@@ -124,14 +124,14 @@ impl Bridge {
 
 #[tauri::command]
 async fn request(id: String, cmd: String, args: Value, bridge: State<'_, Arc<Bridge>>) -> Result<Value> {
-    if id.len() > 80 { return Err("Invalid request id".into()) }
+    if id.len() > 80 || cmd == "install_studio_update" { return Err("Invalid request id".into()) }
     let bridge = Arc::clone(bridge.inner());
     tauri::async_runtime::spawn_blocking(move || bridge.send(&id, &cmd, args, None))
         .await.map_err(|e|e.to_string())?
 }
 #[tauri::command]
 async fn request_progress(id: String, cmd: String, args: Value, on_event: Channel<Value>, bridge: State<'_, Arc<Bridge>>) -> Result<Value> {
-    if id.len() > 80 { return Err("Invalid request id".into()) }
+    if id.len() > 80 || cmd == "install_studio_update" { return Err("Invalid request id".into()) }
     let bridge = Arc::clone(bridge.inner());
     tauri::async_runtime::spawn_blocking(move || bridge.send(&id, &cmd, args, Some(on_event)))
         .await.map_err(|e|e.to_string())?
@@ -356,12 +356,23 @@ async fn merge_cockpit_skin(cockpit_id:String,exterior_id:String,bridge:State<'_
     let b=Arc::clone(bridge.inner());
     tauri::async_runtime::spawn_blocking(move || cockpit_merge::merge(&cockpit_merge_root(&b)?,&cockpit_id,&exterior_id)).await.map_err(|e|e.to_string())?
 }
+#[tauri::command]
+async fn install_studio_update(tag: String, bridge: State<'_, Arc<Bridge>>, app: tauri::AppHandle) -> Result<()> {
+    let backend = Arc::clone(bridge.inner());
+    let args = json!({"tag":tag, "current":env!("CARGO_PKG_VERSION")});
+    tauri::async_runtime::spawn_blocking(move || {
+        backend.send("studio-update", "install_studio_update", args, None)
+    }).await.map_err(|e| e.to_string())??;
+    app.exit(0);
+    Ok(())
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(Arc::new(Bridge::default()))
-        .invoke_handler(tauri::generate_handler![request,request_progress,aircraft_preview,open_hangar_page,show_userskins,show_skin_folder,show_post,open_project_page,create_cockpit_template,open_cockpit_preview,save_cockpit_photo,list_cockpit_merge_options,merge_cockpit_skin,inspect_skin_cockpit,read_skin_cockpit_texture,read_cockpit_project,save_cockpit_project])
+        .invoke_handler(tauri::generate_handler![install_studio_update,request,request_progress,aircraft_preview,open_hangar_page,show_userskins,show_skin_folder,show_post,open_project_page,create_cockpit_template,open_cockpit_preview,save_cockpit_photo,list_cockpit_merge_options,merge_cockpit_skin,inspect_skin_cockpit,read_skin_cockpit_texture,read_cockpit_project,save_cockpit_project])
         .run(tauri::generate_context!())
-        .expect("error while running WT Skin Studio");
+        .expect("error while running TarmacWT");
 }

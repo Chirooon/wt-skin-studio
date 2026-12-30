@@ -1,4 +1,4 @@
-﻿; Studio's bilingual setup UI. The host still owns installation and upgrade logic.
+﻿; TarmacWT's bilingual setup UI. The host still owns installation and upgrade logic.
 !define MUI_BGCOLOR "1D1F22"
 !define MUI_TEXTCOLOR "F6F2E9"
 !define MUI_INSTFILESPAGE_COLORS "F6F2E9 1D1F22"
@@ -7,20 +7,20 @@
 !define MUI_FINISHPAGE_TEXT "$(StudioAfter)"
 !define MUI_FINISHPAGE_RUN_TEXT "$(StudioOpen)"
 
-LangString StudioReady 1033 "Studio is ready"
-LangString StudioReady 1049 "Студия готова"
-LangString StudioAfter 1033 "Open Studio and choose a vehicle, or start War Thunder to follow your hangar."
-LangString StudioAfter 1049 "Выберите технику в студии или запустите War Thunder для синхронизации с ангаром."
-LangString StudioOpen 1033 "Open WT Skin Studio"
-LangString StudioOpen 1049 "Открыть WT Skin Studio"
-LangString StudioTitle 1033 "Set up your studio"
-LangString StudioTitle 1049 "Установка студии"
+LangString StudioReady 1033 "TarmacWT is ready"
+LangString StudioReady 1049 "TarmacWT готов"
+LangString StudioAfter 1033 "Open TarmacWT and choose a vehicle, or start War Thunder to follow your hangar."
+LangString StudioAfter 1049 "Выберите технику в TarmacWT или запустите War Thunder для синхронизации с ангаром."
+LangString StudioOpen 1033 "Open TarmacWT"
+LangString StudioOpen 1049 "Открыть TarmacWT"
+LangString StudioTitle 1033 "Set up TarmacWT"
+LangString StudioTitle 1049 "Установка TarmacWT"
 LangString StudioIntro 1033 "Browse WT Live, preview paint on your aircraft and manage your installed skins."
 LangString StudioIntro 1049 "Ищите камуфляжи на WT Live, примеряйте их на самолётах и управляйте коллекцией."
 LangString StudioAccount 1033 "For this Windows account"
 LangString StudioAccount 1049 "Для текущего пользователя"
-LangString StudioPath 1033 "Choose a folder for Studio next. Setup leaves your War Thunder skins in place."
-LangString StudioPath 1049 "Далее выберите папку для студии. Установка не затронет ваши камуфляжи в War Thunder."
+LangString StudioPath 1033 "Choose a folder for TarmacWT next. Setup leaves your War Thunder skins in place."
+LangString StudioPath 1049 "Далее выберите папку для TarmacWT. Установка не затронет ваши камуфляжи в War Thunder."
 
 !macro StudioText top height font color label
   ${NSD_CreateLabel} 123u ${top}u 188u ${height}u "${label}"
@@ -63,7 +63,7 @@ LangString StudioPath 1049 "Далее выберите папку для сту
     System::Call 'UXTHEME::SetWindowTheme(p$mui.FinishPage.ShowReadme,w" ",w" ")'
     SendMessage $mui.FinishPage.Title ${WM_SETFONT} $StudioHeading 1
     SendMessage $mui.FinishPage.Text ${WM_SETFONT} $StudioBody 1
-    !insertmacro StudioText 160 14 $StudioCaption F4C477 "WT Skin Studio   /   v${VERSION}"
+    !insertmacro StudioText 160 14 $StudioCaption F4C477 "TarmacWT   /   v${VERSION}"
     Pop $0
     end:
   FunctionEnd

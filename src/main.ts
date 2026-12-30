@@ -9,6 +9,8 @@ import './style.css';
 import './ui-feedback.css';
 import './match-mode.css';
 import './release-notes.css';
+import './new-year.css';
+import {setupNewYear} from './new-year';
 import './onboarding.css';
 import './workbench.css';
 import './aircraft.css';
@@ -356,7 +358,7 @@ function drawVehicle(){
   drawConnection();
   q('hangar-help').hidden=!hangar.online||vehicleMode!=='auto'||Boolean(vehicle)||matchPaused;
   text('hangar-advice',hangar.slug?
-    'War Thunder reports a vehicle that Studio could not match. Refresh the catalog in Settings or choose a vehicle manually.':
+    'War Thunder reports a vehicle that TarmacWT could not match. Refresh the catalog in Settings or choose a vehicle manually.':
     'Check localhost:8111 for the vehicle name. If it’s missing, restart War Thunder and return to the hangar.');
   if(vehicle?.vehicle_type==='aircraft')warmAircraft(vehicle.slug,game.target);
   if(view==='installed'){
@@ -2199,7 +2201,14 @@ document.addEventListener('keydown',e=>{
 const onboarding=installOnboarding({navigate:showPage,translate:tr});
 qs('[data-replay-tutorial]').forEach(button=>button.onclick=()=>onboarding.replay());
 text('about-version','Version '+studioVersion);
+const newYear=setupNewYear();
 const checkReleaseNotes=setupReleaseNotes({
+  install:async tag=>{
+    if(downloading.size||pendingDeletes.size||changingInstalled||switchingGame||cockpitLaunchBusy||exportingCockpit){
+      throw Error('busy');
+    }
+    await invoke<void>('install_studio_update',{tag});
+  },
   version:studioVersion,desktop,translate:tr,
   open:(page,tag)=>invoke<void>('open_project_page',{page,tag:tag??null}),
 });
@@ -2239,7 +2248,7 @@ function resumeDesktopWork(){
     desktopExtrasStarted=true;
     void loadVehicleSymbols();
     checkReleaseNotes();
-    onboarding.maybeStart();
+    if(!newYear.maybeShow(()=>onboarding.maybeStart()))onboarding.maybeStart();
     if(!vehicle&&vehicleMode==='auto'&&!feedLoading)void refreshFeed();
   }
   if(deferredInstalled){deferredInstalled=false;void refreshInstalled();}

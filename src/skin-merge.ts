@@ -8,7 +8,7 @@ import {openSkinFolder,openSkinFolderIfEnabled} from './skin-folder-preference';
 
 type Skin = {id:string; name:string; aircraft:string; origin?:'studio'|'template'};
 type Origin='studio'|'template'|'download'|'local';
-const originLabel:Record<Origin,string>={studio:'Self-made',template:'Stock template',download:'Downloaded via Studio',local:'Other local'};
+const originLabel:Record<Origin,string>={studio:'Self-made',template:'Stock template',download:'Downloaded via TarmacWT',local:'Other local'};
 type MergeOptions = {cockpits:Skin[]; exteriors:Skin[]};
 type MergeResult = {name:string; aircraft:string};
 type SkinMeta={id:string;title:string;thumbnail?:string;post?:string};

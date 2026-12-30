@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#101113"><title>WT Skin Studio</title>
-  <link rel="icon" href="/studio-mark.svg" type="image/svg+xml">
+  <meta name="theme-color" content="#101113"><title>TarmacWT</title>
+  <link rel="icon" href="/tarmac.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/src/studio-brand.css">
 </head>
 <body>
@@ -15,9 +15,10 @@
   <div class="shell">
     <header class="app-bar window-bar">
       <div class="window-drag brand" data-tauri-drag-region>
-        <img class="brand-mark" src="/studio-mark.svg" alt="" width="27" height="27"><strong>WT Skin Studio</strong>
+        <img class="brand-mark" src="/tarmac.svg" alt="" width="27" height="27"><strong>TarmacWT</strong>
       </div>
       <div class="window-drag window-spacer" aria-hidden="true" data-tauri-drag-region></div>
+      <button type="button" id="update-notice" aria-live="polite" hidden></button>
       <div class="window-controls" role="group" aria-label="Window controls" hidden>
         <button id="window-minimize" type="button" aria-label="Minimize" title="Minimize"><span data-icon="minimize"></span></button>
         <button id="window-maximize" type="button" aria-label="Maximize" title="Maximize"><span data-icon="maximize"></span></button>
@@ -142,7 +143,7 @@
               <div class="merge-filters">
                 <select id="merge-cockpit-origin" aria-label="Cockpit origin">
                   <option value="all">All origins</option><option value="studio">Self-made</option>
-                  <option value="download">Downloaded via Studio</option><option value="local">Other local skins</option>
+                  <option value="download">Downloaded via TarmacWT</option><option value="local">Other local skins</option>
                   <option value="template">Stock templates</option>
                 </select>
                 <label class="merge-compatible"><input type="checkbox" id="merge-match-only"> Has a matching exterior</label>
@@ -227,7 +228,7 @@
           <h2 id="settings-performance">Performance</h2>
           <div class="settings-list">
             <div class="setting-row">
-              <div><h3 id="match-setting-label">Pause Studio during matches</h3><p id="match-setting-help">Pause skin browsing and 3D previews when War Thunder detects a match. Vehicle detection stays on.</p></div>
+              <div><h3 id="match-setting-label">Pause TarmacWT during matches</h3><p id="match-setting-help">Pause skin browsing and 3D previews when War Thunder detects a match. Vehicle detection stays on.</p></div>
               <input class="setting-switch" type="checkbox" role="switch" id="match-mode-enabled" aria-labelledby="match-setting-label" aria-describedby="match-setting-help">
             </div>
           </div>
@@ -237,7 +238,7 @@
           <h2 id="settings-sound">Sound</h2>
           <div class="settings-list">
             <div class="setting-row">
-              <div><h3 id="sound-label">Studio sounds</h3><p id="sound-help">Play sounds for downloads, installs, cockpit exports and merges.</p></div>
+              <div><h3 id="sound-label">TarmacWT sounds</h3><p id="sound-help">Play sounds for downloads, installs, cockpit exports and merges.</p></div>
               <input class="setting-switch" type="checkbox" role="switch" id="sound-enabled" aria-labelledby="sound-label" aria-describedby="sound-help">
             </div>
             <div class="setting-row">
@@ -268,6 +269,7 @@
           <div class="settings-list"><div class="setting-row">
             <p>Take a quick tour of vehicle search, install targets, and skin management.</p>
             <button type="button" class="ghost" id="settings-replay-tutorial" data-replay-tutorial>Replay tutorial</button>
+            <button type="button" class="ghost" id="new-year-preview">Preview New Year</button>
           </div></div>
         </section>
 
@@ -280,16 +282,30 @@
           </div>
         </details>
       </section>
-      <section id="about" hidden><header class="about-identity"><img src="/studio-mark.svg" alt="" width="48" height="48"><div><h1>WT Skin Studio</h1><p class="muted">A desktop manager for War Thunder community camouflages.</p></div></header>
-        <div class="panel spacing"><h2 id="about-version">Version 4.1.0</h2><p class="muted">WT Skin Studio is an independent project. War Thunder and WT Live are operated by Gaijin Entertainment.</p>
+      <section id="about" hidden><header class="about-identity"><img src="/tarmac.svg" alt="" width="48" height="48"><div><h1>TarmacWT</h1><p class="muted">Skins &amp; Cockpits for War Thunder</p></div></header>
+        <div class="panel spacing"><h2 id="about-version">Version 4.5.0</h2><p class="muted">TarmacWT is based on WT Skin Studio by Chirooon. War Thunder and WT Live are operated by Gaijin Entertainment.</p>
           <div class="about-updates"><a id="about-project-link" href="https://github.com/Chirooon/wt-skin-studio">Updates on GitHub</a><button type="button" class="ghost" id="replay-tutorial" data-replay-tutorial>Replay tutorial</button></div>
         </div></section>
     </main>
     <footer><span id="footer-state" role="status">Starting the app…</span><div id="drop" role="group" aria-label="Import a skin"><button id="import-dir" class="link"><span data-icon="import"></span> Import folder</button><small>or drop a folder</small></div></footer>
   </div>
+  <dialog id="new-year" aria-labelledby="year-title" aria-describedby="year-message">
+    <canvas aria-hidden="true"></canvas>
+    <div class="new-year-card">
+      <strong class="year-number">2027</strong>
+      <h2 id="year-title">Happy New Year!</h2>
+      <p id="year-message">Every time you put a photo in a cockpit, you make a little corner of the game your own. Thanks for letting me be part of that. I hope 2027 brings you good friends, clear skies and plenty of time to fly.</p>
+      <span class="signature">— Chirooon</span>
+      <form method="dialog"><button type="submit" autofocus>Back to the hangar</button></form>
+    </div>
+  </dialog>
   <dialog id="release-notes-dialog" class="release-dialog" aria-labelledby="release-notes-title">
     <header class="release-dialog-header"><h2 id="release-notes-title">Release notes</h2><button id="release-notes-close" type="button" class="ghost close" aria-label="Close"><span data-icon="close"></span></button></header>
     <div class="release-dialog-bar"><p id="release-notes-state" role="status"></p><button id="release-notes-check" type="button" class="ghost"><span data-icon="refresh"></span> Check for updates</button></div>
+    <div id="update-panel" hidden>
+      <div><strong id="update-version"></strong><p id="update-message" role="status"></p></div>
+      <button type="button" id="update-install" class="primary"></button>
+    </div>
     <div id="release-notes-list" class="release-notes-list"></div>
     <footer class="release-dialog-footer"><a id="release-notes-github" href="https://github.com/Chirooon/wt-skin-studio/releases">All releases on GitHub</a></footer>
   </dialog>
@@ -380,7 +396,7 @@
   </dialog>
   <dialog id="match-mode" aria-labelledby="match-mode-title" aria-describedby="match-mode-description">
     <h2 id="match-mode-title">Currently in Match</h2>
-    <p id="match-mode-description">App reduced to safe resources. Use WT Skin Studio best in hangar.</p>
+    <p id="match-mode-description">App reduced to safe resources. Return to the hangar to resume TarmacWT.</p>
     <button id="match-ignore" class="ghost" type="button" autofocus>Ignore and continue</button>
   </dialog>
   <div id="toasts" aria-live="polite"></div>

@@ -29,7 +29,7 @@ export const TOUR_STEPS:readonly Step[]=[
   },
   {
     page:'browse',selector:'#skin-style-control',chapter:'Find a skin',title:'Narrow down the list',
-    body:'Try Historical only or Hide anime. Studio checks the titles and captions, then loads more results as you scroll.',
+    body:'Try Historical only or Hide anime. TarmacWT checks the titles and captions, then loads more results as you scroll.',
   },
   {
     page:'settings',selector:'#install-target',chapter:'Install a skin',title:'Keep Live and Dev separate',
