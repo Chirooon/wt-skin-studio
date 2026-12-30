@@ -1,9 +1,10 @@
 {
   "name": "wt-skin-studio",
-  "version": "4.2.0",
+  "version": "4.5.0",
   "private": true,
   "type": "module",
   "scripts": {
+    "test": "node --test src/*.test.mjs",
     "dev": "vite --host 127.0.0.1 --port 1420 --strictPort",
     "build": "tsc --noEmit && vite build",
     "tauri": "tauri",

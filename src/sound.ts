@@ -1,12 +1,11 @@
 import {createSoundBurstGate, type Sound} from './sound-burst';
 export type {Sound} from './sound-burst';
 
-declare const __WT_LOCAL_SOUNDS__:boolean;
 const soundPreference='download-sounds';
 const clips:Record<Sound,HTMLAudioElement>={
-  start:new Audio(__WT_LOCAL_SOUNDS__?'/sounds/studio-click.mp3':'/sounds/start.wav'),
-  done:new Audio(__WT_LOCAL_SOUNDS__?'/sounds/studio-success.mp3':'/sounds/done.wav'),
-  error:new Audio(__WT_LOCAL_SOUNDS__?'/sounds/studio-failed.mp3':'/sounds/error.wav'),
+  start:new Audio('/sounds/start.wav'),
+  done:new Audio('/sounds/done.wav'),
+  error:new Audio('/sounds/error.wav'),
 };
 const gate=createSoundBurstGate();
 let current:HTMLAudioElement|undefined;

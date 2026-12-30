@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod cockpit;
+mod airframe;
 mod cockpit_view;
 mod cockpit_merge;
 mod skin_folder;
@@ -179,6 +180,25 @@ async fn create_cockpit_template(id:String, slug:String, target:Option<String>, 
     Ok(result)
 }
 #[tauri::command]
+fn open_hangar_page(app:tauri::AppHandle)->Result<()> {
+    app.opener().open_url("http://127.0.0.1:8111/",None::<&str>).map_err(|e|e.to_string())
+}
+
+#[tauri::command]
+async fn aircraft_preview(id:String, slug:String, folder:Option<String>, target:String, previous:Option<[u32;2]>, bridge:State<'_,Arc<Bridge>>) -> Result<tauri::ipc::Response>{
+    if id.len()>80||!cockpit::valid_slug(&slug)||!matches!(target.as_str(),"live"|"dev"){return Err("Invalid aircraft request.".into())}
+    let b=Arc::clone(bridge.inner());
+    let bytes=tauri::async_runtime::spawn_blocking(move||{
+        let path=b.send(&id,"folder",json!({"create":false,"target":target}),None)?;
+        let root=PathBuf::from(path.as_str().ok_or("Choose the game folder in Settings.")?);
+        std::thread::Builder::new().name("aircraft-preview".into()).stack_size(16*1024*1024)
+            .spawn(move||airframe::preview(&root,&slug,folder.as_deref(),previous))
+            .map_err(|e|e.to_string())?.join().map_err(|_|"Aircraft preview failed.")?
+    }).await.map_err(|e|e.to_string())??;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[tauri::command]
 fn show_post(id:String,lang:String,app:tauri::AppHandle)->Result<()> {
     if id.is_empty() || id.len()>20 || !id.bytes().all(|c|c.is_ascii_digit()) ||
        lang.is_empty() || lang.len()>10 || !lang.bytes().all(|c|c.is_ascii_alphabetic()||c==b'-') {
@@ -341,7 +361,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(Arc::new(Bridge::default()))
-        .invoke_handler(tauri::generate_handler![request,request_progress,show_userskins,show_skin_folder,show_post,open_project_page,create_cockpit_template,open_cockpit_preview,save_cockpit_photo,list_cockpit_merge_options,merge_cockpit_skin,inspect_skin_cockpit,read_skin_cockpit_texture,read_cockpit_project,save_cockpit_project])
+        .invoke_handler(tauri::generate_handler![request,request_progress,aircraft_preview,open_hangar_page,show_userskins,show_skin_folder,show_post,open_project_page,create_cockpit_template,open_cockpit_preview,save_cockpit_photo,list_cockpit_merge_options,merge_cockpit_skin,inspect_skin_cockpit,read_skin_cockpit_texture,read_cockpit_project,save_cockpit_project])
         .run(tauri::generate_context!())
         .expect("error while running WT Skin Studio");
 }

@@ -1,13 +1,18 @@
+import {makeGallery,loadPreview,previewIndex,type Gallery} from './preview';
+import {libraryItems,matchesTerms,retainVisible,searchTerms,selectRange} from './library';
 import {createMatchGuard,matchPollInterval} from './match-mode';
 import {browseStyle,stylePageHasMatch,styles,type Style} from './skin-style';
 import {autoFeedBatch,autoFeedLimit,createFeedRequestGate,shouldAutoPage} from './feed-paging';
 import {galleryScrollOffset,reconcileGallery,restoreGalleryOffset} from './browse-gallery';
+import {setupImageViewer} from './image-viewer';
 import './style.css';
 import './ui-feedback.css';
 import './match-mode.css';
 import './release-notes.css';
 import './onboarding.css';
 import './workbench.css';
+import './aircraft.css';
+import {setupAircraftPreview} from './aircraft-preview';
 import {setupReleaseNotes} from './release-notes';
 import {installOnboarding} from './onboarding';
 import {version as studioVersion} from '../package.json';
@@ -85,6 +90,30 @@ const targetName=(target:InstallTarget)=>target==='dev'?'Dev Server':'Live game'
 const mirrorSwitch=q<HTMLInputElement>('mirror-install');
 let installed:Installed[]=[], installedMap:Record<string,string[]>={};
 const installedSelection=new Set<string>();
+const libraryQuery=q<HTMLInputElement>('installed-query');
+const libraryKind=q<HTMLSelectElement>('installed-kind');
+const librarySort=q<HTMLSelectElement>('installed-sort');
+const favoriteQuery=q<HTMLInputElement>('favorite-query');
+let visibleInstalled:Installed[]=[];
+let selectionAnchor:string|undefined;
+function updateCurrentVehicleFilter(){
+  const current=libraryKind.querySelector<HTMLOptionElement>('[value=current]')!;
+  current.disabled=!vehicle;
+  current.textContent=vehicle?displayVehicleName(vehicle.name):tr('Current vehicle');
+  if(!vehicle&&libraryKind.value==='current')libraryKind.value='all';
+}
+function filterLibrary(){
+  updateCurrentVehicleFilter();
+  return libraryItems(installed,{query:libraryQuery.value,kind:libraryKind.value,sort:librarySort.value,
+    current:vehicle?.slug,favorites,countryName:nationName});
+}
+function libraryChanged(){
+  selectionAnchor=undefined;
+  renderInstalled();
+  if(view==='installed')document.querySelector('main')?.scrollTo(0,0);
+}
+libraryQuery.oninput=libraryKind.onchange=librarySort.onchange=libraryChanged;
+favoriteQuery.oninput=()=>{renderFavorites();document.querySelector('main')?.scrollTo(0,0);};
 const installedPreviews=new Map<string,Promise<string>>();
 let installedLoading=0;
 let changingInstalled=false;
@@ -172,18 +201,21 @@ const refreshMerge=setupSkinMerge(
     return preview;
   },detail=>log('Merge: '+detail,false)
 );
+const pageOffsets=new Map<Page,number>();
 function showPage(p:Page){
+  const scroll=document.querySelector('main');
   if(view!==p){
+    pageOffsets.set(view,scroll?.scrollTop??0);
     const detail=q<HTMLDialogElement>('details');
     if(detail.open)detail.close();
   }
   view=p;
   for(const name of ['browse','installed','merge','favorites','settings','about'])q(name).hidden=name!==p;
   qs('[data-nav]').forEach(x=>{x.classList.toggle('selected',x.dataset.nav===p); if(x.dataset.nav===p)x.setAttribute('aria-current','page');else x.removeAttribute('aria-current');});
-  document.querySelector('main')?.scrollTo(0,0);
   if(p==='installed'){renderInstalled();void refreshInstalled();}
   if(p==='merge')void refreshMerge();
   if(p==='favorites')renderFavorites();
+  scroll?.scrollTo(0,pageOffsets.get(p)??0);
   if(p==='browse')queueFeedAuto();
 }
 function progressParts(p:Progress){
@@ -234,6 +266,10 @@ function updateTransfer(key:string, state?:Progress){
 function applySettings(s:Settings){
   const changed=game.target!==s.target||game.game!==s.game;
   game=s;
+  if(s.favorites){
+    favorites=new Set(s.favorites);
+    for(const p of posts)if(favorites.has(p.post_url))favoritePosts[p.post_url]=p;
+  }
   installTargetPicker.value=s.target;
   installedTargetPicker.value=s.target;
   syncCopyControls();
@@ -242,16 +278,16 @@ function applySettings(s:Settings){
     installed=[];
     installedMap={};
     installedSelection.clear();
+    selectionAnchor=undefined;
     text('installed-copy-result','');
     installedPreviews.clear();
     text('badge','0');
     renderInstalled();
-    if(view==='browse'&&posts.length)drawFeed();
+    if(posts.length)drawFeed();
     if(view==='favorites')renderFavorites();
   }
   text('game-path',game.game||'No game folder selected.');
   text('skins-path',game.userskinsError||game.skins||'Choose your War Thunder folder first.');
-  if(s.favorites)favorites=new Set(s.favorites);
   showFooterStatus();
   if(game.userskinsError){
     log(game.userskinsError);
@@ -263,6 +299,11 @@ const missingVehicleId='Choose your vehicle here to see its skins.';
 function feedState(value:string,kind:'info'|'error'='info'){
   q('feed-state').dataset.kind=kind;
   text('feed-state',value);
+  if(kind==='error')q('feed-state').append(btn('Retry',()=>{
+    feedState('');
+    resetFeedAuto();
+    if(hasMore)void getFeed(true);else void refreshFeed();
+  }));
 }
 function drawConnection(){
   q('rail-dot').classList.toggle('online',hangar.online);
@@ -270,9 +311,9 @@ function drawConnection(){
 }
 function drawVehicle(){
   const title=q('vehicle-title');
-  title.textContent=vehicle?displayVehicleName(vehicle.name):vehicleMode==='all'?tr('All vehicles'):'';
+  title.textContent=vehicle?displayVehicleName(vehicle.name):tr('All vehicles');
   title.hidden=!title.textContent;
-  text('vehicle-caption',vehicle?[nationName(vehicle.country),categoryLabel(vehicle.vehicle_type),vehicle.vehicle_class.replaceAll('_',' ')].filter(Boolean).join(' · ')||'Community skins for the selected vehicle':vehicleMode==='all'?'Browse WT Live without a vehicle filter.':hangar.slug?'Choose your vehicle from the catalog.':hangar.status==='no_vehicle_id'?missingVehicleId:hangar.online?'Select a vehicle in War Thunder or choose one here.':'Choose a vehicle to see its skins.');
+  text('vehicle-caption',vehicle?[nationName(vehicle.country),categoryLabel(vehicle.vehicle_type),vehicle.vehicle_class.replaceAll('_',' ')].filter(Boolean).join(' · ')||'Community skins for the selected vehicle':vehicleMode==='all'?'Browse WT Live without a vehicle filter.':hangar.slug?'Choose your vehicle from the catalog.':hangar.status==='no_vehicle_id'?missingVehicleId:hangar.online?'Select a vehicle in War Thunder or choose one here.':'Following your hangar when War Thunder connects.');
   const badges=q('hero-badges'), badgeKey=vehicle?.slug??'';
   if(badges.dataset.slug!==badgeKey){
     badges.dataset.slug=badgeKey;badges.replaceChildren();
@@ -311,8 +352,17 @@ function drawVehicle(){
     }
   }
   q('auto').hidden=vehicleMode==='auto';
-  q('all').hidden=vehicleMode==='all';
+  q('all').hidden=vehicleMode==='all'||!vehicle;
   drawConnection();
+  q('hangar-help').hidden=!hangar.online||vehicleMode!=='auto'||Boolean(vehicle)||matchPaused;
+  text('hangar-advice',hangar.slug?
+    'War Thunder reports a vehicle that Studio could not match. Refresh the catalog in Settings or choose a vehicle manually.':
+    'Check localhost:8111 for the vehicle name. If it’s missing, restart War Thunder and return to the hangar.');
+  if(vehicle?.vehicle_type==='aircraft')warmAircraft(vehicle.slug,game.target);
+  if(view==='installed'){
+    if(libraryKind.value==='current')renderInstalled();
+    else updateCurrentVehicleFilter();
+  }
 }
 async function loadCatalog(force=false){
   if(vehicles.length&&!force)return vehicles;
@@ -630,8 +680,18 @@ function resetFeedAuto(){
   feedAutoLeft=autoFeedLimit;
   feedAutoPaused=false;
 }
+function updateFilterReset(){
+  q('clear-filters').hidden=!query.value&&!pbr&&skinStyle==='all';
+}
 function refreshFeed(){
   if(matchPaused)return;
+  window.clearTimeout(debounce);
+  updateFilterReset();
+  text('feed-ledger','WT Live');
+  if(view==='browse'){
+    if(skinDetails.open)skinDetails.close();
+    document.querySelector('main')?.scrollTo(0,0);
+  }else pageOffsets.delete('browse');
   generation++; posts=[]; selectedPage=-1; feedLoading=false; hasMore=false;
   resetFeedAuto();
   feedRequest={slug:vehicle?.slug??'',query:query.value,sort:sort.value};
@@ -639,10 +699,6 @@ function refreshFeed(){
   text('feed-loading','');
   q('more').hidden=true;
   if(!desktop){feedState('Open the Windows app to browse WT Live.');q('grid').replaceChildren();return;}
-  if(vehicleMode!=='all'&&!vehicle){
-    feedState(hangar.slug?'Choose the vehicle from the catalog or refresh the hangar.':hangar.online?"War Thunder hasn't reported a vehicle. Choose one from the Hangar panel.":'Choose a vehicle or select All vehicles to browse WT Live.');
-    q('grid').replaceChildren();return;
-  }
   return getFeed(false);
 }
 async function getFeed(append:boolean,automatic=false){
@@ -713,26 +769,30 @@ async function getFeed(append:boolean,automatic=false){
   }
 }
 function redrawFeedFilter(){
-  if(feedLoading||selectedPage<0){void refreshFeed();return;}
+  updateFilterReset();
+  if(feedLoading||selectedPage<0||query.value!==feedRequest.query){void refreshFeed();return;}
   resetFeedAuto();
   drawFeed();
   queueFeedAuto();
 }
+let favoritesWrite=Promise.resolve();
+function saveFavorites(){
+  const urls=[...favorites];
+  persistence('favoritePosts',favoritePosts);
+  favoritesWrite=favoritesWrite.then(()=>api<void>('favorites',{urls}))
+    .catch(e=>error('Favorite could not be saved',e));
+}
 function toggledFavorite(p:Post){
   if(favorites.has(p.post_url)){favorites.delete(p.post_url);delete favoritePosts[p.post_url];}
   else { favorites.add(p.post_url);favoritePosts[p.post_url]=p; }
-  persistence('favoritePosts',favoritePosts);
-  void api('favorites',{urls:[...favorites]}).catch(e=>error('Favorite could not be saved',e));
-  if(view==='favorites')renderFavorites();else drawFeed();
+  saveFavorites();
+  if(view==='favorites')renderFavorites();
+  if(posts.length)drawFeed();
 }
 function image(src:string,cls=''){const img=el('img',cls);img.src=src;img.alt='';img.onerror=()=>img.remove();return img;}
 function localMatches(p:Post){
-  const files=installedMap[p.post_url]??[];
-  const normal=(s:string)=>s.toLowerCase().replace(/[\s_-]+/g,'');
-  const keys=[normal(p.title),normal(p.file_name.replace(/\.zip$/i,''))].filter(Boolean);
-  if(files.length)return files;
-  const exact=installed.filter(s=>keys.includes(normal(s.title)));
-  return exact.length===1?[exact[0].id]:[];
+  // A similar title alone cannot identify a user's files for deletion.
+  return installedMap[p.post_url]??[];
 }
 const compactCardCount=new Intl.NumberFormat(language,{notation:'compact',maximumFractionDigits:1});
 const exactCardCount=new Intl.NumberFormat(language);
@@ -761,19 +821,29 @@ function paintCardState(c:HTMLElement,p:Post){
   const remove=c.querySelector<HTMLButtonElement>('.btn-delete')!;
   remove.hidden=!installed;
   remove.disabled=!installed||isBusy;
+  if(comparing)paintCompareCard(c,p);
 }
 function card(p:Post){
   const c=el('article','card');
   const art=el('div','card-art');
-  const thumb=btn('',()=>details(p,thumb),'thumb');
-  thumb.setAttribute('aria-label','View '+p.title);
+  const choose=(button:HTMLElement)=>comparing&&view==='browse'?togglePick(p):details(p,button);
+  const thumb=btn('',()=>choose(thumb),'thumb');
+  thumb.setAttribute('aria-label',tr('View skin')+' · '+p.title);
   thumb.append(glyph('image'),el('span','','No preview'));
   if(p.thumbnail_url){const i=image(p.thumbnail_url);i.loading='lazy';thumb.append(i);}
   const star=iconButton('star','Add favorite',()=>toggledFavorite(p),'star',true);
-  art.append(thumb,star);
+  const marker=el('span','compare-mark');
+  marker.hidden=true;
+  marker.setAttribute('aria-hidden','true');
+  art.append(thumb,star,marker);
+  if(p.images?.length>1){
+    const photos=el('span','photo-count',String(p.images.length));
+    photos.prepend(glyph('photos'));
+    art.append(photos);
+  }
   const body=el('div','card-body');
   const heading=el('div','card-heading');
-  const title=btn(p.title,()=>details(p,title),'card-title');
+  const title=btn(p.title,()=>choose(title),'card-title');
   title.title=p.title;
   heading.append(title);
   const status=el('span','card-installed');
@@ -794,7 +864,9 @@ function card(p:Post){
     const count=Math.floor(p.download_count),word=language==='ru'
       ?(cardDownloadPlural.select(count)==='one'?'скачивание':cardDownloadPlural.select(count)==='few'?'скачивания':'скачиваний')
       :count===1?'download':'downloads';
-    const downloadCount=el('span','card-count',compactCardCount.format(count)+' '+word);
+    const downloadCount=el('span','card-count',compactCardCount.format(count));
+    downloadCount.prepend(glyph('download'));
+    downloadCount.setAttribute('aria-label',exactCardCount.format(count)+' '+word);
     downloadCount.title=exactCardCount.format(count)+' '+word;
     if(creator){
       const separator=el('span','card-dot','·');
@@ -816,7 +888,8 @@ function card(p:Post){
 }
 function drawFeed(animate=false){
   const filtered=browseStyle(posts,skinStyle,pbr);
-  text('feed-ledger',posts.length?filtered.length+' shown \u00b7 '+(vehicle?displayVehicleName(vehicle.name):'All vehicles'):'WT Live');
+  if(view==='browse'&&skinDetails.open&&!filtered.some(item=>item.post_url===skinDetails.dataset.post))skinDetails.close();
+  text('feed-ledger',posts.length?filtered.length+' shown \u00b7 '+(vehicle?displayVehicleName(vehicle.name):tr('All vehicles')):'WT Live');
   feedState(filtered.length?'':hasMore?(feedAutoLeft>0&&!feedAutoPaused?'Loading more skins':'No matches on this page. Load more or change the filters.'):vehicle?.live_indexed===false?'This vehicle is new. WT Live has not listed its skins yet.':'No skins match these filters.');
   reconcileGallery(q('grid'),filtered,post=>post.post_url,(post,index)=>{
     const node=card(post);
@@ -826,16 +899,23 @@ function drawFeed(animate=false){
     }
     return node;
   },paintCardState,document.querySelector('main'));
+  if(comparing)updateComparison();
 }
 function renderFavorites(){
   const target=q('favorite-list');target.replaceChildren();
+  q('favorite-search').hidden=!favorites.size;
+  if(!favorites.size)favoriteQuery.value='';
+  const terms=searchTerms(favoriteQuery.value);
   if(!favorites.size){target.append(el('p','muted','Star a skin to save it here.'));return;}
   for(const url of favorites){
-    const p=favoritePosts[url];if(p){target.append(card(p));continue;}
+    const p=favoritePosts[url];
+    if(!matchesTerms(terms,[p?.title,p?.creator,p?.file_name,p?.description,p?.vehicle_slug,url]))continue;
+    if(p){target.append(card(p));continue;}
     const r=el('div','panel');r.append(el('p','muted','Saved WT Live post'),btn('Open post',()=>void openPost(url)),btn('Remove',()=>{
-      favorites.delete(url);void api('favorites',{urls:[...favorites]}).catch(e=>error('Could not save favorites',e));renderFavorites();
+      favorites.delete(url);saveFavorites();renderFavorites();
     }));target.append(r);
   }
+  if(!target.childElementCount)target.append(el('p','muted','No matching favorites.'));
 }
 async function openPost(url:string){
   const match=url.match(/^https:\/\/live\.warthunder\.com\/post\/(\d+)\/([A-Za-z-]+)\/$/);
@@ -870,10 +950,110 @@ function showPreview(dialog:HTMLDialogElement,origin?:HTMLElement){
   ],{duration:225,easing:'cubic-bezier(.2,.7,.25,1)'});
 }
 
-function enlargeImage(preview:HTMLImageElement){
-  if(!preview.naturalWidth)return;
-  showImageSource(preview.currentSrc||preview.src,preview.alt,preview);
+let viewerGallery:Pick<Gallery,'images'|'title'|'index'|'select'>|undefined;
+let detailGallery:Gallery|undefined;
+function galleryFor(p:Post,initial=0,onSelect?:(n:number)=>void){
+  const images=p.images?.length?p.images:p.thumbnail_url?[p.thumbnail_url]:[];
+  if(!images.length)return;
+  return makeGallery(p.title,images,initial,{
+    button:iconButton,translate:tr,
+    enlarge(gallery,origin){
+      if(imageViewer.open||matchPaused)return;
+      viewerGallery=gallery;
+      showPreview(imageViewer,origin);
+      changeViewerImage(0);
+    }
+  },onSelect);
 }
+
+function changeViewerImage(direction:number){
+  const gallery=viewerGallery;
+  if(!gallery)return;
+  const {images,title}=gallery;
+  const index=previewIndex(gallery.index+direction,images.length);
+  if(gallery.index!==index)gallery.select(index);
+  q('viewer-pagination').hidden=images.length<2;
+  text('viewer-count',(index+1)+' / '+images.length);
+  const art=q<HTMLImageElement>('image-viewer-art');
+  art.alt=title+' · '+(index+1);
+  q('viewer-error').hidden=true;
+  art.hidden=false;
+  loadPreview(art,images[index],()=>{art.hidden=true;q('viewer-error').hidden=false;});
+}
+
+const comparison=q<HTMLDialogElement>('comparison');
+const comparePicks=new Map<string,Post>();
+let comparing=false;
+function paintCompareCard(node:HTMLElement,p:Post){
+  const enabled=comparing&&node.parentElement===q('grid');
+  const picked=comparePicks.has(p.post_url);
+  node.classList.toggle('picked',enabled&&picked);
+  const mark=node.querySelector<HTMLElement>('.compare-mark')!;
+  mark.hidden=!enabled;
+  mark.replaceChildren(glyph(picked?'check':'compare'));
+  for(const button of node.querySelectorAll('button.thumb,button.card-title')){
+    if(enabled)button.setAttribute('aria-pressed',String(picked));
+    else button.removeAttribute('aria-pressed');
+  }
+}
+function updateComparison(){
+  q('compare-mode').setAttribute('aria-pressed',String(comparing));
+  q('compare-tray').hidden=!comparing;
+  text('compare-status',comparePicks.size===0?'Select two skins to compare.':comparePicks.size===1?'Choose one more skin.':'');
+  q<HTMLButtonElement>('compare-open').disabled=comparePicks.size!==2;
+  q('compare-picks').replaceChildren(...Array.from(comparePicks.values(),post=>{
+    const button=iconButton('close',post.title,()=>togglePick(post));
+    button.setAttribute('aria-label',tr('Remove')+' '+post.title);
+    return button;
+  }));
+  const byUrl=new Map(posts.map(p=>[p.post_url,p]));
+  for(const node of q('grid').querySelectorAll<HTMLElement>('[data-gallery-key]')){
+    const p=byUrl.get(node.dataset.galleryKey!);
+    if(p)paintCompareCard(node,p);
+  }
+}
+function setComparing(enabled:boolean){
+  comparing=enabled;
+  if(enabled&&skinDetails.open)skinDetails.close();
+  comparePicks.clear();
+  updateComparison();
+}
+function togglePick(p:Post){
+  if(comparePicks.has(p.post_url))comparePicks.delete(p.post_url);
+  else if(comparePicks.size<2)comparePicks.set(p.post_url,p);
+  else {q('compare-open').focus();return;}
+  updateComparison();
+  if(comparePicks.size===2)openComparison();
+}
+function openComparison(){
+  if(comparison.open||comparePicks.size!==2)return;
+  const pair=q('compare-pair');
+  pair.replaceChildren();
+  for(const post of comparePicks.values()){
+    const column=el('article','compare-skin');
+    const heading=el('h3','',post.title);
+    heading.title=post.title;
+    const info=[post.creator,post.file_size?fmt(post.file_size):'',post.pbr_ready?'PBR':'',post.publication_date].filter(Boolean).join(' · ');
+    const gallery=galleryFor(post);
+    const open=iconButton('arrowRight','View skin',()=>{
+      comparison.close();
+      setComparing(false);
+      const origin=Array.from(q('grid').querySelectorAll<HTMLElement>('[data-gallery-key]'))
+        .find(node=>node.dataset.galleryKey===post.post_url)?.querySelector<HTMLElement>('.thumb');
+      details(post,origin??undefined);
+      if(gallery?.index)detailGallery?.select(gallery.index);
+    });
+    column.append(heading,el('p','muted',info),gallery?.element??el('p','gallery-unavailable','No preview'),open);
+    pair.append(column);
+  }
+  showPreview(comparison,q('compare-open'));
+}
+q('compare-mode').onclick=()=>setComparing(!comparing);
+q('compare-open').onclick=openComparison;
+q('compare-close').onclick=()=>comparison.close();
+q('compare-cancel').onclick=()=>setComparing(false);
+comparison.addEventListener('close',()=>{if(!comparison.open)q('compare-pair').replaceChildren();});
+useBackdropDismiss(comparison);
 
 let ownedViewerUrl:string|undefined;
 let ownedViewerInsetUrl:string|undefined;
@@ -900,6 +1080,28 @@ type CockpitSelection={folder:string;aircraft:string;name:string;overrides:boole
 type CockpitInspection=Omit<CockpitSelection,'folder'>&{variants?:string[]};
 let cockpitLaunchBusy=false;
 
+const {warmAircraft,previewInstalled,previewPost:showAircraftPost}=setupAircraftPreview(
+  ()=>({root:game.game,paused:matchPaused,target:game.target}),findCockpitBases,aircraftTitle,fmt
+);
+function previewPost(post:Post){
+  const target=game.target;
+  const detail=q<HTMLDialogElement>('details');
+  const current=()=>view==='browse'&&detail.open&&detail.dataset.post===post.post_url&&game.target===target&&!switchingGame&&!matchPaused;
+  const control=(selector:string)=>detail.querySelector<HTMLButtonElement>(selector);
+  const local=localMatches(post).length>0;
+  return showAircraftPost(post,target==='live'?localMatches(post):[],{
+    download:post.download_url?{
+      label:local?'Re-download skin':'Download & install',
+      canRun:()=>current()&&!downloading.has(post.post_url)&&!pendingDeletes.has(post.post_url)&&!!control('.download-action')&&!control('.download-action')!.disabled,
+      run:()=>{void installOnline(post,target);}
+    }:undefined,
+    edit:control('.cockpit-edit-action')?{
+      label:'Edit cockpit',
+      canRun:()=>current()&&!cockpitLaunchBusy&&!downloading.has(post.post_url)&&!pendingDeletes.has(post.post_url)&&game.available?.live!==false&&!!control('.cockpit-edit-action')&&!control('.cockpit-edit-action')!.disabled,
+      run:choice=>{const b=control('.cockpit-edit-action');if(b)void editPostCockpit(post,b,choice.aircraft);}
+    }:undefined,
+  });
+}
 function isAircraftPost(p:Post){
   if(view!=='browse'||!desktop)return false;
   const slug=p.vehicle_slug;
@@ -940,7 +1142,7 @@ function chooseCockpitBase(choices:CockpitSelection[]):Promise<CockpitSelection|
 }
 
 async function findCockpitBases(folders:string[],hint?:string):Promise<CockpitSelection[]>{
-  const catalog=await loadCatalog().catch(()=>vehicles);
+  const catalog=hint&&vehicle?.slug===hint?[vehicle,...vehicles]:await loadCatalog().catch(()=>vehicles);
   const known=new Map(catalog.map(v=>[v.slug,v.vehicle_type]));
   const results=await Promise.allSettled([...new Set(folders)].map(async folder=>{
     const found=await invoke<CockpitInspection>('inspect_skin_cockpit',{folder,slug:null});
@@ -1027,20 +1229,20 @@ async function launchSkinCockpit(folders:string[],hint:string|undefined,stillHer
   await editor.showCockpitEditor(chosen.aircraft,aircraftTitle(chosen.aircraft),options,detail=>log(detail,false));
 }
 
-async function editInstalledCockpit(item:Installed,button:HTMLButtonElement){
+async function editInstalledCockpit(item:Installed,button:HTMLButtonElement,hint?:string){
   if(cockpitLaunchBusy||!desktop||switchingGame||game.target!=='live')return;
   cockpitLaunchBusy=true;button.disabled=true;
   const previous=Array.from(button.childNodes);
   button.textContent=tr('Opening cockpit…');
   try{
     const aircraft=item.vehicles.filter(v=>v.vehicle_type==='aircraft');
-    await launchSkinCockpit([item.id],aircraft.length===1?aircraft[0].slug:undefined,
+    await launchSkinCockpit([item.id],hint??(aircraft.length===1?aircraft[0].slug:undefined),
       ()=>view==='installed'&&game.target==='live',()=>{},undefined,true);
   }catch(e){error('Could not open cockpit editor',e);}
   finally{cockpitLaunchBusy=false;button.disabled=false;button.replaceChildren(...previous);}
 }
 
-async function editPostCockpit(p:Post,button:HTMLButtonElement){
+async function editPostCockpit(p:Post,button:HTMLButtonElement,hint?:string){
   if(cockpitLaunchBusy||!isAircraftPost(p)||switchingGame||downloading.has(p.post_url)||pendingDeletes.has(p.post_url))return;
   const dialog=q<HTMLDialogElement>('details');
   const stillHere=()=>view==='browse'&&dialog.open&&dialog.dataset.post===p.post_url;
@@ -1066,7 +1268,7 @@ async function editPostCockpit(p:Post,button:HTMLButtonElement){
       if(!stage||!downloaded?.names.length||!stillHere())return;
       paths=downloaded.names;
     }
-    await launchSkinCockpit(paths,p.vehicle_slug,stillHere,()=>{closedForEditor=true;dialog.close();},stage?finishStage:undefined);
+    await launchSkinCockpit(paths,hint??p.vehicle_slug,stillHere,()=>{closedForEditor=true;dialog.close();},stage?finishStage:undefined);
   }catch(e){await finishStage();error('Could not open cockpit editor',e);}
   finally{
     if(!closedForEditor)await finishStage();
@@ -1105,6 +1307,20 @@ function restoreBrowseDialogReturn(){
   if(card)restoreGalleryOffset(scroller,card,returning.offset);
   else scroller.scrollTop=returning.scrollTop;
 }
+function stepPost(direction:number){
+  const current=skinDetails.dataset.post;
+  const list=browseStyle(posts,skinStyle,pbr);
+  const index=list.findIndex(post=>post.post_url===current);
+  const next=list[previewIndex(index+direction,list.length)];
+  if(index<0||!next||next.post_url===current)return;
+  const card=Array.from(q('grid').children).find((node):node is HTMLElement=>
+    node instanceof HTMLElement&&node.dataset.galleryKey===next.post_url);
+  const origin=card?.querySelector<HTMLElement>('.thumb');
+  if(!card||!origin)return;
+  card.scrollIntoView({block:'nearest'});
+  details(next,origin);
+  skinDetails.querySelector<HTMLButtonElement>(direction===1?'.next-post':'.previous-post')?.focus({preventScroll:true});
+}
 function details(p:Post,origin?:HTMLElement){
   const container=q('detail-content');
   const dialog=q<HTMLDialogElement>('details');
@@ -1120,46 +1336,31 @@ function details(p:Post,origin?:HTMLElement){
 
   const top=el('header','dialog-head detail-heading'), title=el('div');
   const heading=el('h2','',p.title);
-  heading.id='detail-title';
-  const byline=[p.creator,p.file_size?fmt(p.file_size):'',p.pbr_ready?'PBR':''].filter(Boolean).join(' · ');
+  heading.id='detail-title';heading.title=p.title;
+  const byline=[p.creator,p.file_size?fmt(p.file_size):'',p.pbr_ready?'PBR':'',p.publication_date].filter(Boolean).join(' · ');
   title.append(heading);
   if(byline)title.append(el('p','detail-byline',byline));
-  top.append(title,iconButton('close','Close',()=>dialog.close(),'ghost close',true));
+  top.append(title);
+  const navigation=el('div','post-nav');
+  if(view==='browse'&&q('grid').childElementCount>1){
+    const previous=iconButton('arrowLeft','Previous skin',()=>stepPost(-1),'ghost previous-post',true);
+    const next=iconButton('arrowRight','Next skin',()=>stepPost(1),'ghost next-post',true);
+    previous.title+=' (K)';next.title+=' (J)';
+    navigation.append(previous,next);
+  }
+  navigation.append(iconButton('close','Close',()=>dialog.close(),'ghost close',true));
+  top.append(navigation);
 
   const content=el('div','detail-scroll');
-  const images=p.images?.length?p.images:p.thumbnail_url?[p.thumbnail_url]:[];
-  let at=Math.min(previousImage,Math.max(0,images.length-1));
-  if(images.length){
-    const gallery=el('figure','detail-gallery');
-    const stage=el('div','detail-stage');
-    const count=el('span','gallery-count');
-    count.setAttribute('aria-live','polite');
-    function paint(){
-      const preview=image(images[at],'preview');
-      preview.alt=p.title+' — image '+(at+1);
-      const zoom=btn('',()=>enlargeImage(preview),'gallery-zoom');
-      zoom.setAttribute('aria-label','Enlarge image '+(at+1));
-      zoom.disabled=!preview.naturalWidth;
-      preview.onload=()=>{zoom.disabled=false;};
-      preview.onerror=()=>stage.replaceChildren(el('p','gallery-unavailable','Image unavailable.'));
-      zoom.append(preview);
-      stage.replaceChildren(zoom);
-      count.textContent=(at+1)+' / '+images.length;
-      dialog.dataset.image=String(at);
+  detailGallery=galleryFor(p,previousImage,index=>{dialog.dataset.image=String(index);});
+  if(detailGallery)content.append(detailGallery.element);
+  else content.append(el('p','gallery-unavailable','No preview'));
+  if(p.likes||p.download_count){
+    const stats=el('div','post-stats');
+    for(const [label,value] of [['Downloads',p.download_count],['Likes',p.likes]] as const){
+      if(value!=null)stats.append(el('span','',exactCardCount.format(value)+' '+tr(label).toLowerCase()));
     }
-    function step(direction:number){
-      at=(at+direction+images.length)%images.length;
-      paint();
-    }
-    gallery.append(stage);
-    if(images.length>1){
-      const controls=el('figcaption','gallery-controls');
-      controls.append(iconButton('arrowLeft','Previous image',()=>step(-1),'ghost',true),count,
-        iconButton('arrowRight','Next image',()=>step(1),'ghost',true));
-      gallery.append(controls);
-    }
-    paint();
-    content.append(gallery);
+    content.append(stats);
   }
   if(p.description)content.append(el('p','description',p.description));
   const actions=el('div','actions detail-actions');
@@ -1182,6 +1383,13 @@ function details(p:Post,origin?:HTMLElement){
   }
   labelFavorite();
   actions.append(d);
+  if(desktop&&isAircraftPost(p)){
+    const preview=iconButton('cockpit-3d','3D preview',()=>void previewPost(p),'ghost airframe-action');
+    preview.disabled=(!local&&!p.download_url)||downloading.has(p.post_url)||pendingDeletes.has(p.post_url);
+    preview.title=tr(local?'Preview installed skin':'Download for preview only')+(!local&&p.file_size?' · '+fmt(p.file_size):'');
+    actions.append(preview);
+    if(p.vehicle_slug)warmAircraft(p.vehicle_slug,game.target);
+  }
   if(isAircraftPost(p)&&(p.download_url||local)){
     const edit=iconButton('cockpit-edit','Edit cockpit',()=>void editPostCockpit(p,edit),'ghost cockpit-edit-action');
     edit.disabled=cockpitLaunchBusy||downloading.has(p.post_url)||pendingDeletes.has(p.post_url)||game.available?.live===false;
@@ -1202,12 +1410,24 @@ function details(p:Post,origin?:HTMLElement){
   for(const button of q('grid').querySelectorAll<HTMLButtonElement>('.card-title[aria-current]'))button.removeAttribute('aria-current');
   if(docked)Array.from(q('grid').children).find(node=>(node as HTMLElement).dataset.galleryKey===p.post_url)?.querySelector('.card-title')?.setAttribute('aria-current','true');
   if(!dialog.open){
-    if(docked)dialog.show();
+    if(docked){
+      dialog.show();
+      const saved=browseDialogReturn;
+      const card=origin?.closest<HTMLElement>('[data-gallery-key]');
+      const scroller=document.querySelector('main');
+      if(saved&&card&&scroller){
+        // Keep the header in view when only the toolbar wraps to another line.
+        if(saved.scrollTop===0&&card.getBoundingClientRect().top===q('grid').firstElementChild?.getBoundingClientRect().top)scroller.scrollTop=0;
+        else restoreGalleryOffset(scroller,card,saved.offset);
+      }
+      origin?.focus({preventScroll:true});
+    }
     else showPreview(dialog,origin);
   }
   if(active){
     Array.from(container.querySelectorAll('button')).find(node=>node.getAttribute('aria-label')===active&&!node.disabled)?.focus({preventScroll:true});
   }
+  if(docked)fitInspector();
   content.scrollTop=previousScroll;
 }
 function removable(item:Installed){
@@ -1215,7 +1435,8 @@ function removable(item:Installed){
 }
 
 function paintInstalledSelection(){
-  const available=installed.filter(removable);
+  const available=visibleInstalled.filter(removable);
+  retainVisible(installedSelection,available);
   const selected=available.filter(item=>installedSelection.has(item.id));
   const selectAll=q<HTMLInputElement>('installed-all');
   selectAll.checked=available.length>0&&selected.length===available.length;
@@ -1229,7 +1450,7 @@ function paintInstalledSelection(){
   copy.disabled=busy||!both||!selected.some(item=>item.kind==='folder');
   copy.title=tr(!both?'Both Live and Dev game folders must be detected.':
     !selected.some(item=>item.kind==='folder')?'Select camouflage folders to copy.':'Existing camouflage folders will not be overwritten.');
-  text('installed-selection',selected.length?selected.length+' selected':'');
+  text('installed-selection',selected.length?tr(selected.length+' selected')+' · '+fmt(selected.reduce((n,item)=>n+item.size,0)):'');
   const selectableIds=new Set(available.map(item=>item.id));
   for(const checkbox of q('installed-list').querySelectorAll<HTMLInputElement>('.installed-check')){
     checkbox.checked=installedSelection.has(checkbox.value);
@@ -1238,8 +1459,22 @@ function paintInstalledSelection(){
   }
 }
 
+const pendingArtwork=new WeakMap<Element,()=>void>();
+const artworkObserver=new IntersectionObserver(entries=>{
+  for(const entry of entries){
+    if(!entry.isIntersecting)continue;
+    artworkObserver.unobserve(entry.target);
+    if(entry.target.isConnected)pendingArtwork.get(entry.target)?.();
+    pendingArtwork.delete(entry.target);
+  }
+},{root:document.querySelector('main'),rootMargin:'320px'});
 function installedArtwork(item:Installed){
   const media=el('div','installed-art');
+  pendingArtwork.set(media,()=>loadInstalledArtwork(item,media));
+  artworkObserver.observe(media);
+  return media;
+}
+function loadInstalledArtwork(item:Installed,media:HTMLElement){
   const firstVehicle=item.vehicles[0];
   const fallback=firstVehicle&&firstVehicle.vehicle_type!=='aircraft'?vehicleClassIcon(firstVehicle.vehicle_type,firstVehicle.vehicle_class):glyph('image');
   media.append(fallback);
@@ -1255,7 +1490,15 @@ function installedArtwork(item:Installed){
       waiting=true;
       try{
         const inset=loadInset?await loadInset().catch(()=>undefined):undefined;
-        if(zoom.isConnected)showImageSource(source,preview.alt||item.title,zoom,inset);
+        if(!zoom.isConnected||matchPaused||imageViewer.open)return;
+        if(typeof source==='string'&&preview.classList.contains('installed-thumbnail')){
+          viewerGallery={
+            images:known&&known.images?.length?known.images:[source],
+            title:item.title,index:0,select(i){this.index=i;}
+          };
+          showPreview(imageViewer,zoom);
+          changeViewerImage(0);
+        }else showImageSource(source,preview.alt||item.title,zoom,inset);
       }finally{waiting=false;}
     };
     media.replaceChildren(zoom);
@@ -1268,10 +1511,10 @@ function installedArtwork(item:Installed){
     preview.onload=()=>{if(!media.dataset.thumbnail)showZoomable(preview,src);};
     preview.src=src;
   }
-  if(firstVehicle)showVehicle(artUrl(firstVehicle.slug));
   const post=item.post;
   const known=post&&(posts.find(p=>p.post_url===post)??favoritePosts[post]);
   const thumbnail=item.thumbnail||(known?known.thumbnail_url:'');
+  if(!thumbnail&&firstVehicle)showVehicle(artUrl(firstVehicle.slug));
   if(thumbnail)showPost(thumbnail);
   else if(post){
     let preview=installedPreviews.get(post);
@@ -1279,12 +1522,13 @@ function installedArtwork(item:Installed){
       preview=api<string>('installed_preview',{post,target:game.target}).catch(()=> '');
       installedPreviews.set(post,preview);
     }
-    void preview.then(src=>{if(src)showPost(src);});
+    void preview.then(src=>{if(src&&media.isConnected)showPost(src);});
   }
   function showPost(src:string){
     const preview=el('img','installed-thumbnail');
     preview.alt='';
     preview.decoding='async';
+    preview.onerror=()=>{if(firstVehicle&&thumbnail&&media.isConnected)showVehicle(artUrl(firstVehicle.slug));};
     preview.onload=()=>{if(media.dataset.localCockpit)return;media.dataset.thumbnail='true';showZoomable(preview,(known?known.images?.[0]:undefined)||src);};
     preview.src=src;
   }
@@ -1312,7 +1556,6 @@ function installedArtwork(item:Installed){
       else if(desktop)queueCockpitSnapshot(media,{id:item.id,folder:item.id,slug:item.cockpitAircraft?.[0]},showCockpitShot);
     });
   }
-  return media;
 }
 
 function installedChangedAt(stamp?:number,now=Date.now()){
@@ -1336,23 +1579,39 @@ function installedChangedAt(stamp?:number,now=Date.now()){
 function renderInstalled(){
   if(view!=='installed')return;
   const list=q('installed-list');
-  const kept=new Set(installed.filter(removable).map(item=>item.id));
-  for(const id of installedSelection)if(!kept.has(id))installedSelection.delete(id);
-  q('installed-toolbar').hidden=!installed.length;
-  text('installed-summary',installed.length===1?'1 skin':installed.length+' skins');
+  artworkObserver.disconnect();
+  visibleInstalled=filterLibrary();
+  retainVisible(installedSelection,visibleInstalled.filter(removable));
+  q('installed-toolbar').hidden=!visibleInstalled.length;
+  q('installed-filters').hidden=!installed.length;
+  const total=installed.reduce((n,item)=>n+item.size,0);
+  const count=visibleInstalled.length===installed.length?tr(installed.length+' '+(installed.length===1?'skin':'skins')):
+    visibleInstalled.length+' / '+installed.length;
+  text('installed-summary',count+' · '+fmt(total)+' '+tr('on disk'));
   list.replaceChildren();
   if(!installed.length){
-    list.append(el('p','installed-empty',game.game?'No skins installed. Choose one from WT Live or import an unpacked skin folder.':'Choose your War Thunder folder in Settings.'));
+    const empty=el('div','installed-empty');
+    empty.append(el('p','',game.game?'No skins installed. Choose one from WT Live or import an unpacked skin folder.':'Choose your War Thunder folder in Settings.'));
+    empty.append(btn(game.game?'Browse':'Settings',()=>showPage(game.game?'browse':'settings'),'primary'));
+    list.append(empty);
+  }else if(!visibleInstalled.length){
+    const empty=el('div','installed-empty');
+    empty.append(el('p','','No skins match these filters.'),btn('Clear filters',()=>{
+      libraryQuery.value='';libraryKind.value='all';libraryChanged();libraryQuery.focus();
+    }));
+    list.append(empty);
   }
-  for(const item of installed){
+  for(const item of visibleInstalled){
     const row=el('article','installed-row');
     const check=el('input','installed-check');
     check.type='checkbox';
     check.value=item.id;
-    check.setAttribute('aria-label','Select '+item.title);
+    check.setAttribute('aria-label',tr('Select')+' '+item.title);
     check.disabled=changingInstalled||!removable(item);
-    check.onchange=()=>{
-      if(check.checked)installedSelection.add(item.id);else installedSelection.delete(item.id);
+    check.onclick=event=>{
+      selectRange(installedSelection,visibleInstalled.filter(removable).map(entry=>entry.id),
+        event.shiftKey?selectionAnchor:undefined,item.id,check.checked);
+      selectionAnchor=item.id;
       paintInstalledSelection();
     };
     const artwork=installedArtwork(item);
@@ -1416,6 +1675,22 @@ function renderInstalled(){
     more.addEventListener('focusout',event=>{
       if(event.relatedTarget instanceof Node&&!more.contains(event.relatedTarget))more.open=false;
     });
+    const planes=item.vehicles.filter(v=>v.vehicle_type==='aircraft');
+    if(desktop&&item.kind==='folder'&&planes.length){
+      const preview=iconButton('cockpit-3d','3D preview',()=>{
+        const current=()=>installed.find(entry=>entry.id===item.id);
+        const control=()=>Array.from(q('installed-list').querySelectorAll<HTMLElement>('.installed-row')).find(row=>row.dataset.skinId===item.id)?.querySelector<HTMLButtonElement>('.cockpit-edit-action');
+        void previewInstalled(item,planes,target,target==='live'?{edit:{
+          label:'Edit cockpit',
+          canRun:()=>view==='installed'&&game.target===target&&!switchingGame&&!changingInstalled&&!matchPaused&&!cockpitLaunchBusy&&!!current()&&removable(current()!)&&!!control()&&!control()!.disabled,
+          run:choice=>{const b=control(),entry=current();if(b&&entry)void editInstalledCockpit(entry,b,choice.aircraft);}
+        }}:{});
+      },'ghost airframe-action');
+      preview.disabled=busy;
+      preview.onpointerenter=()=>warmAircraft(planes[0].slug,target);
+      preview.onfocus=()=>warmAircraft(planes[0].slug,target);
+      actions.append(preview);
+    }
     if(game.target==='live'&&item.kind==='folder'&&(!item.vehicles.length||item.vehicles.some(v=>v.vehicle_type==='aircraft'))){
       const edit=iconButton('cockpit-edit','Edit cockpit',()=>void editInstalledCockpit(item,edit),'ghost cockpit-edit-action');
       edit.disabled=busy;
@@ -1451,18 +1726,48 @@ async function refreshInstalled(){
     installedMap=result.manifest;
     text('badge',String(installed.length));
     renderInstalled();
-    if(view==='browse'&&posts.length)drawFeed();
+    if(posts.length)drawFeed();
     if(view==='favorites')renderFavorites();
   }catch(e){if(generation===installedLoading)error('Could not list installed skins',e);}
 }
 
 async function removeInstalled(ids:string[]){
   if(switchingGame||changingInstalled||!ids.length)return;
-  changingInstalled=true;
+  const confirm=q<HTMLDialogElement>('remove-all-dialog');
+  if(confirm.open)return;
+  const target=game.target,root=game.skins;
   const removing=new Set(ids);
+  const selection=installed.filter(item=>removing.has(item.id));
+  if(selection.length!==ids.length||selection.some(item=>!removable(item)))return;
+  text('remove-all-title',ids.length===1?'Remove skin?':'Remove selected skins?');
+  text('remove-all-message','These files will be permanently deleted.');
+  text('removal-count',tr(selection.length+' '+(selection.length===1?'skin':'skins'))+' · '+tr(targetName(target)));
+  text('removal-size',fmt(selection.reduce((n,item)=>n+item.size,0)));
+  q('removal-items').replaceChildren(...selection.map(item=>{
+    const row=el('li');
+    const info=el('div');
+    info.append(el('strong','',item.title));
+    if(item.id!==item.title)info.append(el('small','',item.id));
+    row.append(glyph(item.kind==='folder'?'folder':'file'),info,el('span','',fmt(item.size)));
+    return row;
+  }));
+  text('removal-action',ids.length===1?'Remove skin':'Remove selected');
+  confirm.returnValue='cancel';
+  const decision=new Promise<string>(resolve=>confirm.addEventListener('close',()=>resolve(confirm.returnValue),{once:true}));
+  confirm.showModal();q('removal-items').scrollTop=0;
+  if(await decision!=='remove')return;
+  const latest=new Map(installed.map(item=>[item.id,item]));
+  if(switchingGame||changingInstalled||target!==game.target||root!==game.skins||
+    selection.some(item=>{
+      const now=latest.get(item.id);
+      return !now||!removable(now)||now.changedAt!==item.changedAt||now.size!==item.size;
+    })){
+    error('Could not remove skins','The selection changed. Rescan and try again.');return;
+  }
+  changingInstalled=true;
   const rows=[...q('installed-list').querySelectorAll<HTMLElement>('.installed-row')]
     .filter(row=>removing.has(row.dataset.skinId??''));
-  const affected=new Set(installed.filter(item=>ids.includes(item.id)&&item.post).map(item=>item.post!));
+  const affected=new Set(selection.filter(item=>item.post).map(item=>item.post!));
   affected.forEach(post=>pendingDeletes.add(post));
   paintInstalledSelection();
   q('installed-list').querySelectorAll<HTMLInputElement|HTMLButtonElement>('input,button')
@@ -1503,7 +1808,7 @@ async function removeInstalled(ids:string[]){
 
 async function deletePost(p:Post){
   if(changingInstalled||downloading.has(p.post_url)||pendingDeletes.has(p.post_url))return;
-  const ids=[...new Set(localMatches(p))];
+  const ids=[...new Set(installedMap[p.post_url]??[])];
   if(!ids.length)return;
   pendingDeletes.add(p.post_url);
   try{await removeInstalled(ids);}
@@ -1560,7 +1865,7 @@ async function checkBuilds(){
 async function copySelectedInstalled(){
   if(switchingGame||changingInstalled||!game.available?.live||!game.available.dev)return;
   const source=game.target;
-  const selected=installed.filter(item=>removable(item)&&installedSelection.has(item.id));
+  const selected=visibleInstalled.filter(item=>removable(item)&&installedSelection.has(item.id));
   if(!selected.some(item=>item.kind==='folder'))return;
   const ids=selected.map(item=>item.id);
   lockGameControls(true);
@@ -1665,7 +1970,7 @@ async function installOnline(p:Post,target:InstallTarget=game.target,cockpitStag
   finally{
     downloading.delete(p.post_url);updateTransfer(p.post_url);
     if(view==='installed')renderInstalled();
-    if(view==='browse'&&posts.length)drawFeed();
+    if(posts.length)drawFeed();
     if(view==='favorites')renderFavorites();
     const dialog=q<HTMLDialogElement>('details');
     if(dialog.open&&dialog.dataset.post===p.post_url)details(p);
@@ -1702,6 +2007,19 @@ soundToggle.onchange=()=>{
 soundPreviews.forEach(button=>{
   button.onclick=()=>void playSound(button.dataset.previewSound as Sound,true);
 });
+q('open-hangar').onclick=()=>void invoke('open_hangar_page').catch(e=>error('Could not open localhost:8111',e));
+q('recheck-hangar').onclick=async()=>{
+  const button=q<HTMLButtonElement>('recheck-hangar');
+  button.disabled=true;
+  try{
+    while(polling)await new Promise(resolve=>setTimeout(resolve,100));
+    if(vehicleMode!=='auto'||vehicle||matchPaused)return;
+    await poll(true);
+    if(!vehicle&&hangar.online&&!hangar.slug){
+      text('hangar-advice','No vehicle ID was found. If localhost:8111 also shows no vehicle, restart War Thunder and return to the hangar.');
+    }
+  }finally{button.disabled=false;}
+};
 q('pick-vehicle').onclick=()=>void pickVehicle();
 q('auto').onclick=()=>{activateVehicle(undefined,'auto');void poll(true);};
 q('all').onclick=()=>activateVehicle(undefined,'all');
@@ -1715,25 +2033,16 @@ skinStylePicker.onchange=()=>{
   redrawFeedFilter();
 };
 q('pbr').onclick=()=>{pbr=!pbr;q('pbr').setAttribute('aria-pressed',String(pbr));redrawFeedFilter();};
-q('installed-refresh').onclick=()=>void refreshInstalled();
+q('installed-refresh').onclick=()=>{installedPreviews.clear();void refreshInstalled();};
 q<HTMLInputElement>('installed-all').onchange=event=>{
   const checked=(event.currentTarget as HTMLInputElement).checked;
   installedSelection.clear();
-  if(checked)for(const item of installed.filter(removable))installedSelection.add(item.id);
+  selectionAnchor=undefined;
+  if(checked)for(const item of visibleInstalled.filter(removable))installedSelection.add(item.id);
   paintInstalledSelection();
 };
-q('installed-remove').onclick=async()=>{
-  const ids=installed.filter(item=>removable(item)&&installedSelection.has(item.id)).map(item=>item.id);
-  if(ids.length&&ids.length===installed.length){
-    const dialog=q<HTMLDialogElement>('remove-all-dialog');
-    text('remove-all-message',ids.length===1?'This permanently deletes your only installed skin.':'This permanently deletes all '+ids.length+' installed skins.');
-    dialog.returnValue='cancel';
-    const result=new Promise<string>(resolve=>dialog.addEventListener('close',()=>resolve(dialog.returnValue),{once:true}));
-    dialog.showModal();
-    if(await result!=='remove')return;
-  }
-  await removeInstalled(ids);
-};
+q('installed-remove').onclick=()=>void removeInstalled(visibleInstalled
+  .filter(item=>removable(item)&&installedSelection.has(item.id)).map(item=>item.id));
 installTargetPicker.onchange=()=>void setInstallTarget(installTargetPicker.value as InstallTarget);
 installedTargetPicker.onchange=()=>void setInstallTarget(installedTargetPicker.value as InstallTarget);
 q('installed-copy').onclick=()=>void copySelectedInstalled();
@@ -1789,10 +2098,40 @@ imageViewer.addEventListener('close',()=>{
   ownedViewerInsetUrl=undefined;
 });
 useBackdropDismiss(imageViewer);
+imageViewer.addEventListener('close',()=>{
+  if(imageViewer.open)return;
+  viewerGallery=undefined;
+  const art=q<HTMLImageElement>('image-viewer-art');
+  art.onerror=null;art.hidden=false;
+  q('viewer-pagination').hidden=q('viewer-error').hidden=true;
+});
+q('viewer-prev').onclick=()=>changeViewerImage(-1);
+q('viewer-next').onclick=()=>changeViewerImage(1);
+document.addEventListener('keydown',event=>{
+  if(event.defaultPrevented||event.ctrlKey||event.metaKey||event.altKey||
+    event.target instanceof HTMLElement&&event.target.matches('input,textarea,select,[contenteditable=true]'))return;
+  const modal=document.querySelector('dialog:modal');
+  if(event.key==='Escape'&&!modal&&view==='browse'&&comparing){setComparing(false);return;}
+  if(view==='browse'&&skinDetails.open&&!imageViewer.open&&(!modal||modal===skinDetails)&&['j','k'].includes(event.key.toLowerCase())){
+    stepPost(event.key.toLowerCase()==='j'?1:-1);
+    event.preventDefault();
+    return;
+  }
+  const dir=event.key==='ArrowRight'?1:event.key==='ArrowLeft'?-1:0;
+  if(!dir)return;
+  if(imageViewer.open&&viewerGallery)changeViewerImage(dir);
+  else if(skinDetails.open&&detailGallery&&(!modal||modal===skinDetails))detailGallery.select(detailGallery.index+dir);
+  else return;
+  event.preventDefault();
+});
+setupImageViewer(imageViewer,q('image-viewer-stage'),q<HTMLImageElement>('image-viewer-art'),
+  q<HTMLButtonElement>('image-viewer-rotate'),q<HTMLButtonElement>('image-viewer-reset'));
 useBackdropDismiss(q<HTMLDialogElement>('details'));
 const skinDetails=q<HTMLDialogElement>('details');
 skinDetails.addEventListener('close',()=>{
   if(skinDetails.open)return;
+  detailGallery=undefined;
+  q('detail-content').replaceChildren();
   for(const button of q('grid').querySelectorAll<HTMLButtonElement>('.card-title[aria-current]'))button.removeAttribute('aria-current');
   restoreBrowseDialogReturn();
 });
@@ -1818,10 +2157,38 @@ function layout(rows:boolean){
 layout(readLocal('rows',false));
 q('grid-mode').onclick=()=>layout(false);q('list-mode').onclick=()=>layout(true);
 let debounce=0;
-query.oninput=()=>{window.clearTimeout(debounce);debounce=window.setTimeout(()=>void refreshFeed(),300);};
+q('clear-filters').onclick=()=>{
+  const changed=Boolean(feedRequest.query);
+  query.value='';
+  window.clearTimeout(debounce);
+  skinStylePicker.value=skinStyle='all';
+  persistence('skinStyle',skinStyle);
+  paintStyleControl();
+  pbr=false;
+  q('pbr').setAttribute('aria-pressed','false');
+  if(changed)void refreshFeed();else redrawFeedFilter();
+  query.focus();
+};
+updateFilterReset();
+query.oninput=()=>{updateFilterReset();window.clearTimeout(debounce);debounce=window.setTimeout(()=>void refreshFeed(),300);};
 sort.onchange=()=>{persistence('sort',sort.value);void refreshFeed();};
-document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();showPage('browse');query.focus();}});
+document.addEventListener('keydown',e=>{
+  if(!(e.ctrlKey||e.metaKey)||e.key.toLowerCase()!=='k'||document.querySelector('dialog:modal'))return;
+  e.preventDefault();
+  const field=view==='installed'&&installed.length?libraryQuery:view==='favorites'&&favorites.size?favoriteQuery:query;
+  if(field===query&&view!=='browse')showPage('browse');
+  field.focus();field.select();
+});
 const feedScroll=document.querySelector('main');
+function fitInspector(){
+  if(!skinDetails.open||skinDetails.matches(':modal')||!feedScroll)return;
+  const bottom=feedScroll.getBoundingClientRect().bottom;
+  const top=skinDetails.getBoundingClientRect().top;
+  skinDetails.style.setProperty('--inspector-room',Math.max(300,Math.floor(bottom-top-14))+'px');
+}
+feedScroll?.addEventListener('scroll',fitInspector,{passive:true});
+window.addEventListener('resize',fitInspector);
+new ResizeObserver(fitInspector).observe(q('browse').querySelector('.hero')!);
 feedScroll?.addEventListener('scroll',queueFeedAuto,{passive:true});
 feedScroll?.addEventListener('wheel',e=>{if(e.deltaY>0)resumeFeedAuto();},{passive:true});
 window.addEventListener('resize',queueFeedAuto);
@@ -1873,7 +2240,7 @@ function resumeDesktopWork(){
     void loadVehicleSymbols();
     checkReleaseNotes();
     onboarding.maybeStart();
-    if(!vehicle&&vehicleMode==='auto')void refreshFeed();
+    if(!vehicle&&vehicleMode==='auto'&&!feedLoading)void refreshFeed();
   }
   if(deferredInstalled){deferredInstalled=false;void refreshInstalled();}
   queueFeedAuto();

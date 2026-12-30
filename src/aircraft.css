@@ -1,0 +1,134 @@
+#aircraft-dialog {
+  width: min(1380px,96vw); height: min(960px,94dvh); max-width: none;
+  padding: 0; overflow: hidden; border-radius: 12px;
+}
+#aircraft-dialog[open] { display: grid; grid-template-rows: auto minmax(0,1fr) auto; }
+#aircraft-dialog header, #aircraft-toolbar {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 13px 18px; gap: 12px;
+}
+#aircraft-dialog header > div { min-width: 0; }
+#aircraft-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#aircraft-label { margin-top: 5px; font-size: 13px; display: flex; align-items: center; flex-wrap: wrap; gap: 5px 10px; }
+.aircraft-lighting-label::before { content: "\b7"; margin-right: 10px; color: var(--muted); }
+.aircraft-texture-warning {
+  display: inline-block; font-size: 12px; line-height: 1.4; font-weight: 600;
+  color: #f2cf89; background: #30291e; border: 1px solid #6c5735;
+  border-radius: 5px; padding: 3px 8px; overflow-wrap: anywhere;
+}
+.aircraft-texture-warning.is-missing { border-left: 3px solid #e8ad55; color: #ffe0a6; }
+#aircraft-toolbar { font-size: 12px; color: var(--muted); padding-block: 10px; }
+#aircraft-toolbar .actions { justify-content: end; color: var(--ink); }
+#aircraft-toolbar { flex-wrap: wrap; }
+#aircraft-toolbar > span { flex: 1 1 220px; }
+#aircraft-commit { flex: none; margin-left: auto; gap: 7px; }
+#aircraft-commit button { display: inline-flex; align-items: center; gap: 7px; }
+#aircraft-commit .primary { white-space: nowrap; }
+@media(max-width: 1150px) {
+  #aircraft-commit { width: 100%; padding-top: 9px; border-top: 1px solid var(--line); }
+}
+@media(max-width: 680px) {
+  #aircraft-toolbar { padding: 9px 12px; gap: 7px; }
+  #aircraft-toolbar .aircraft-poses { flex-wrap: wrap; justify-content: start; }
+  #aircraft-commit { flex-wrap: wrap; }
+}
+
+#aircraft-stage, #aircraft-load { grid-area: 2 / 1; min-height: 0; min-width: 0; }
+#aircraft-stage {
+  background: radial-gradient(ellipse at 48% 20%, #5d6771 0%, #343b44 52%, #1b2027 100%);
+  border-block: 1px solid var(--control-line);
+}
+#aircraft-stage canvas { display: block; width: 100%; height: 100%; cursor: grab; }
+#aircraft-stage canvas:active { cursor: grabbing; }
+@media (prefers-reduced-motion: no-preference) {
+  #aircraft-stage canvas { animation: aircraft-canvas-in 160ms ease-out both; }
+  @keyframes aircraft-canvas-in { from { opacity: 0; } to { opacity: 1; } }
+}
+#aircraft-load {
+  display: flex; align-items: center; justify-content: center;
+  background: #15181de8; padding: 24px; overflow: auto;
+}
+.aircraft-loading-panel { width: min(360px,100%); max-height: 100%; }
+.aircraft-loading-heading {
+  display: flex; align-items: baseline; flex-wrap: wrap; justify-content: space-between;
+  column-gap: 12px; row-gap: 5px;
+}
+#aircraft-status { font-weight: 600; font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
+#aircraft-transfer { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#aircraft-progress {
+  position: relative; margin-top: 12px; width: 100%; height: 4px; background: #3d4249;
+  border-radius: 2px; overflow: hidden;
+}
+.aircraft-progress-fill, .aircraft-progress-activity {
+  position: absolute; inset: 0; border-radius: inherit; background: var(--sand);
+}
+.aircraft-progress-fill {
+  transform: scaleX(var(--aircraft-load-value,0)); transform-origin: left center;
+}
+#aircraft-progress[data-mode=transfer] .aircraft-progress-fill {
+  transition: transform 360ms linear;
+}
+#aircraft-progress[data-mode=activity] .aircraft-progress-fill { opacity: 0; }
+#aircraft-progress[data-mode=transfer] .aircraft-progress-activity { display: none; }
+.aircraft-progress-activity {
+  width: 30%; transform: translateX(-105%); animation: aircraft-load-sweep 1.65s ease-in-out infinite;
+}
+@keyframes aircraft-load-sweep {
+  0% { transform: translateX(-105%); }
+  100% { transform: translateX(338%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #aircraft-progress[data-mode=transfer] .aircraft-progress-fill { transition: none; }
+  .aircraft-progress-activity { animation: none; transform: translateX(116%); }
+}
+#aircraft-options { display: grid; gap: 5px; overflow-y: auto; }
+#aircraft-options:not(:empty) { margin-top: 14px; max-height: 40dvh; }
+#aircraft-options button { white-space: normal; overflow-wrap: anywhere; padding: 10px; text-align: left; }
+.airframe-action .icon { color: var(--sand); }
+.skin-inspector .airframe-action { flex: 1; }
+.installed-actions:has(.airframe-action) { max-width: min(36vw,410px); }
+#hangar-help {
+  display: flex; gap: 12px; align-items: center; padding: 12px 14px;
+  background: #24221f; border: 1px solid #494134; border-radius: 8px; margin: 10px 0 4px;
+}
+#hangar-help > .icon { color: var(--sand); }
+#hangar-help strong { font-size: 13px; }
+#hangar-help p { color: #cec6bb; font-size: 12px; }
+#hangar-help .actions { margin-left: auto; flex: none; }
+@media(max-width: 1020px) {
+  #hangar-help .actions { flex-direction: column; align-items: stretch; }
+  .installed-actions:has(.airframe-action) { max-width: 208px; }
+  #aircraft-toolbar { flex-wrap: wrap; }
+}
+
+/* Review every filename in the active game before committing a removal. */
+#remove-all-dialog {
+  width: min(478px,94vw); padding: 0; border-radius: 15px;
+  border-color: #414348; overflow: hidden;
+}
+#remove-all-dialog::backdrop { background: #08090bd1; }
+#remove-all-dialog form { display: flex; flex-direction: column; max-height: 86dvh; }
+.removal-heading { display: flex; align-items: center; gap: 14px; padding: 22px 22px 20px; }
+.removal-symbol {
+  width: 44px; height: 44px; flex: none; display: grid; place-items: center;
+  background: #402829; border-radius: 12px; color: var(--danger);
+}
+.removal-symbol .icon { width: 26px; height: 26px; }
+#remove-all-title { font-size: 20px; text-wrap: balance; }
+#remove-all-dialog #remove-all-message { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+.removal-summary, #removal-items li { display: flex; align-items: center; gap: 11px; }
+.removal-summary { justify-content: space-between; color: var(--muted); margin: 0 22px 8px; font-size: 12px; }
+#removal-items {
+  margin: 0 20px; padding: 0 12px; list-style: none; overflow-y: auto; max-height: 34dvh;
+  background: var(--canvas); border: 1px solid var(--line); border-radius: 9px;
+}
+#removal-items li { padding: 11px 0; color: var(--muted); font-size: 12px; }
+#removal-items li + li { border-top: 1px solid var(--line); }
+#removal-items strong { color: var(--ink); font-size: 13px; font-weight: 600; }
+#removal-items li > div { min-width: 0; overflow-wrap: anywhere; }
+#removal-items small { display: block; font-size: 12px; }
+#removal-items li > span, #removal-size { white-space: nowrap; margin-left: auto; font-variant-numeric: tabular-nums; }
+#remove-all-dialog .actions { padding: 19px 20px 20px; }
+#remove-all-dialog button { min-height: 36px; padding-inline: 16px; }
+#remove-all-dialog [value=remove] { color: #301211; background: #ff9a91; }
+#remove-all-dialog [value=remove]:hover { background: #ffb6af; }

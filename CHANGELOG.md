@@ -1,5 +1,34 @@
 # WT Skin Studio: updates since 4.0.10
 
+## 4.5.0 · Final release (2026-12-30)
+
+- Each cockpit photo now has an × beside its filename. Remove a misplaced photo or cancel an upload before placement. The other photos keep their adjustments.
+- Switching photos while one still needs placement keeps Add photo disabled until you place or remove it.
+- This final release brings the 3D aircraft viewer, gallery comparison and cockpit controls together. See the [release notes](RELEASE-NOTES.md) for highlights since 4.2.0.
+
+## 4.4.3 · Full aircraft previews
+
+- Open a skin in Browse or Installed and select **3D preview**. Drag to rotate, scroll to zoom, or use a preset view to inspect the wings and underside. The first preview of a WT Live skin downloads the archive temporarily; reopening a recent preview reuses its paint and model whenever possible. Loading now shows smoother progress and the actual preparation stage. Download the skin or open the cockpit editor directly from the 3D preview.
+- Incomplete skin packs can still be imported when usable files remain. Missing exterior textures fall back to the original game paint where available.
+- Delete entire selected skin folders, including manually installed, incomplete and empty folders. Review every folder, the game build and total size first. Missing preview textures are highlighted.
+- If the game connects without a vehicle, open **localhost:8111** from Browse. Restart War Thunder if the vehicle is missing there, then choose **Check again**.
+- Listen to the new download, success and error cues in Settings. The Windows setup wizard also has new welcome, progress and finish screens.
+
+Aircraft previews require a matching local model and supported exterior textures. Studio uses its own lighting. Tanks are outside this release.
+
+## 4.3.0: Browse, compare and organize skins
+
+- Browse all vehicles while waiting for the hangar. The gallery expands to use the whole window when you close a preview.
+- Compare two skins side by side. Use the thumbnails or arrow keys to browse photos, and double-click an enlarged image to zoom.
+- Search Installed and Favorites with Ctrl+K. Filter by vehicle or source, sort by size and select a range with Shift-click.
+- Every removal now shows the target build and filenames before permanently deleting anything. Browse only offers removal for installations linked to the WT Live post.
+
+## 4.2.1: Downloads and image previews (2026-12-21)
+
+- Skin downloads no longer fail on broken characters in a post title.
+- Temporary download failures are retried. Invalid or unavailable downloads show a clearer message.
+- Open a preview to zoom with the mouse wheel or rotate it 90 degrees.
+
 ## 4.2.0: More photos, faster cockpits (2026-12-19)
 
 - Add several photos to one cockpit and adjust each one separately. Enlarge a cockpit screenshot in Installed to see the uploaded photo in the corner.

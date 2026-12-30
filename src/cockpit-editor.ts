@@ -189,7 +189,7 @@ export async function showCockpitEditor(slug:string, title:string, baseSkin?:Coc
   }
   function syncControls(){
     const blocked=!ready||loadingPhoto||restoring||saving||savedStage;
-    upload.disabled=blocked||photos.length>=PHOTO_LIMIT||!!active&&!active.placement;
+    upload.disabled=blocked||photos.length>=PHOTO_LIMIT||photos.some(layer=>!layer.placement);
     place.disabled=blocked||!active;
     place.textContent=active?.placement?'Move photo':'Place photo';
     remove.disabled=blocked||!active;
@@ -206,7 +206,13 @@ export async function showCockpitEditor(slug:string, title:string, baseSkin?:Coc
       button.setAttribute('aria-pressed',String(layer===active));
       button.textContent=layer.name+(layer.placement?'':' · not placed');
       button.onclick=()=>selectLayer(layer);
-      li.append(button);photoList.append(li);
+      const cross=document.createElement('button');
+      cross.type='button';cross.className='ghost ce-photo-remove';
+      cross.textContent='×';
+      cross.title='Remove photo: '+layer.name;
+      cross.setAttribute('aria-label',cross.title);
+      cross.onclick=()=>removeLayer(layer);
+      li.append(button,cross);photoList.append(li);
     }
     photoList.hidden=photos.length===0;
     syncControls();
@@ -277,13 +283,23 @@ export async function showCockpitEditor(slug:string, title:string, baseSkin?:Coc
     active.frame='none';active.values=photoDefaults();dirty=true;selectLayer(active);
   };
   place.onclick=()=>{saveCard.hidden=true;placing=true;getHint();};
-  remove.onclick=()=>{
-    if(!active)return;
+  function removeLayer(layer:PhotoLayer){
+    const index=photos.indexOf(layer);
+    if(index<0||remove.disabled)return;
     saveCard.hidden=true;
-    const i=photos.indexOf(active);
-    photos.splice(i,1);discardPhoto(active);dirty=true;
-    selectLayer(photos[Math.min(i,photos.length-1)]);
-  };
+    feedback('');
+    photos.splice(index,1);
+    discardPhoto(layer);
+    dirty=true;
+    if(layer===active){
+      selectLayer(photos[Math.min(index,photos.length-1)]);
+    }else{
+      renderList();
+      redraw();
+    }
+    (photoList.querySelector<HTMLButtonElement>('[aria-pressed=true]')??upload).focus();
+  }
+  remove.onclick=()=>{if(active)removeLayer(active);};
   renderList();
   get<HTMLButtonElement>('[data-ce=reset]').onclick=()=>reset();
   try{

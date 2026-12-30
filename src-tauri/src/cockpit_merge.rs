@@ -405,6 +405,76 @@ fn decode_local(dir:&Path,r:&Rule)->Result<Pixels>{
     if b.len()>384*1024*1024{return Err("Cockpit texture is too large.".into());}
     if file.extension().is_some_and(|s|s.eq_ignore_ascii_case("dds")){decode_dds(&b)}else{decode_tga(&b)}
 }
+// Read-only exterior previews share the editor's path, BLK and image checks.
+pub(crate) struct ExteriorPaint {
+    pub files: Vec<(String,PathBuf)>,
+    pub missing: Vec<String>,
+    pub definition: PathBuf,
+}
+pub(crate) fn exterior_files(path:&Path,folder:&str,slug:&str)->Result<ExteriorPaint>{
+    let base=root(path)?;
+    let (source,name)=edit_source(&base,folder)?;
+    let skin=editable(&source,name,Some(slug))?;
+    let mut files=Vec::new();
+    let mut missing=Vec::new();
+    for rule in &skin.rules {
+        if !rule.simple || !leaf(&rule.to) { continue; }
+        let key=rule.from.trim_end_matches('*').to_ascii_lowercase();
+        if key.is_empty() || key.contains(['*','?','/','\\']) { continue; }
+        let file=skin.dir.join(&rule.to);
+        if !file.extension().is_some_and(|x|x.eq_ignore_ascii_case("dds")||x.eq_ignore_ascii_case("tga")){continue;}
+        if safe(&file,false) {
+            files.push((key,file));
+        }else{
+            missing.push(key);
+        }
+    }
+    Ok(ExteriorPaint{files,missing,definition:skin.blk})
+}
+
+pub(crate) fn exterior_pixels(file:&Path)->Result<Pixels>{
+    if !safe(file,false)||!image_header(file){return Err("Invalid skin image.".into());}
+    let mut input=fs::File::open(file).map_err(err)?;
+    if input.metadata().map_err(err)?.len()>384*1024*1024{return Err("Skin texture exceeds 384 MB.".into());}
+    if file.extension().is_some_and(|s|s.eq_ignore_ascii_case("dds")){
+        // Read a native mip level directly, avoiding full 4K/8K decompression.
+        use std::io::{Seek,SeekFrom};
+        let mut h=vec![0u8;128];
+        input.read_exact(&mut h).map_err(err)?;
+        let word=|at:usize| u32::from_le_bytes(h[at..at+4].try_into().unwrap());
+        let (mut w,mut height,mips,flags)=(word(16),word(12),word(28),word(80));
+        let block=match &h[84..88]{
+            b"DXT1"=>8,b"DXT3"|b"DXT5"=>16,
+            b"DX10"=>{
+                let mut dx=[0;20];input.read_exact(&mut dx).map_err(err)?;
+                h.extend_from_slice(&dx);
+                match u32::from_le_bytes(dx[..4].try_into().unwrap()){
+                    70..=72=>8,73..=78|97..=99=>16,_=>0
+                }
+            },
+            _=>0
+        };
+        if block>0 && flags&4!=0 && (2..=16).contains(&mips){
+            let mut offset=h.len() as u64;
+            let size=|w:u32,y:u32|u64::from(w.div_ceil(4))*u64::from(y.div_ceil(4))*block;
+            for _ in 1..mips{
+                if w.max(height)<=2048 {break}
+                offset+=size(w,height); w=(w/2).max(1);height=(height/2).max(1);
+            }
+            if offset+size(w,height)<=input.metadata().map_err(err)?.len(){
+                input.seek(SeekFrom::Start(offset)).map_err(err)?;
+                h[12..16].copy_from_slice(&height.to_le_bytes());h[16..20].copy_from_slice(&w.to_le_bytes());
+                input.take(size(w,height)).read_to_end(&mut h).map_err(err)?;
+                return decode_dds(&h);
+            }
+        }
+        input.take(384*1024*1024).read_to_end(&mut h).map_err(err)?;
+        decode_dds(&h)
+    }else{
+        let mut bytes=Vec::new();input.take(384*1024*1024).read_to_end(&mut bytes).map_err(err)?;
+        decode_tga(&bytes)
+    }
+}
 fn decode_dds(b:&[u8])->Result<Pixels>{
     if b.len()<128||&b[..4]!=b"DDS "{return Err("Invalid DDS header.".into());}
     let u=|i:usize|u32::from_le_bytes(b[i..i+4].try_into().unwrap());

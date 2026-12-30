@@ -1,5 +1,5 @@
 """Tauri's private stdio bridge for the original WT Skin Studio Python backend."""
-import base64, json, os, re, shutil, stat, sys, tempfile, threading, time, zipfile
+import base64, errno, json, os, re, shutil, stat, sys, tempfile, threading, time, zipfile
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from html.parser import HTMLParser
@@ -23,9 +23,23 @@ COCKPIT_STAGES={}
 tls=threading.local()
 catalog=old.VehicleCatalog()
 
+def scalar_text(value):
+    if re.search(r"[\ud800-\udfff]",value):
+        return value.encode("utf-16-le","surrogatepass").decode("utf-16-le","replace")
+    return value
+
+def clean_json(value):
+    if isinstance(value,str):
+        return scalar_text(value)
+    if isinstance(value,dict):
+        return {scalar_text(k) if isinstance(k,str) else k:clean_json(v) for k,v in value.items()}
+    if isinstance(value,(tuple,list)):
+        return [clean_json(v) for v in value]
+    return value
+
 def send(msg):
     with PRINT:
-        print(json.dumps(msg,ensure_ascii=True,separators=(",",":")),flush=True)
+        print(json.dumps(clean_json(msg),ensure_ascii=True,separators=(",",":")),flush=True)
 
 def read(store,fallback):
     try:
@@ -36,13 +50,15 @@ def read(store,fallback):
 def save(file,data):
     STATE.mkdir(parents=True,exist_ok=True)
     file=STATE/file
-    with tempfile.NamedTemporaryFile(mode="w",encoding="utf-8",dir=STATE,delete=False) as t:
-        temp=Path(t.name)
-        json.dump(data,t,ensure_ascii=False,indent=2)
+    temp=None
     try:
+        with tempfile.NamedTemporaryFile(mode="w",encoding="utf-8",dir=STATE,delete=False) as t:
+            temp=Path(t.name)
+            json.dump(clean_json(data),t,ensure_ascii=False,indent=2)
         temp.replace(file)
     finally:
-        temp.unlink(missing_ok=True)
+        if temp is not None:
+            temp.unlink(missing_ok=True)
 
 def trusted(url):
     try:
@@ -570,14 +586,19 @@ def select_vehicle_files(z,entries,vehicle):
             src=next((k for k in probes if k in entries and not entries[k][1].is_dir()),None)
             if src is None:
                 candidates=textures.get(norm[-1],[])
+                if len(candidates)>1:
+                    raise ValueError(f"The ZIP does not contain an unambiguous texture for {rel[-1]}.")
                 if len(candidates)==1:
                     src=candidates[0]
             if src is None:
-                raise ValueError(f"The ZIP does not contain an unambiguous texture for {rel[-1]}.")
+                continue
             if norm in files and files[norm][1] is not entries[src][1]:
                 raise ValueError("Conflicting texture references in the selected variant.")
             files[norm]=(rel,entries[src][1])
-        groups.append(list(files.values()))
+        if len(files)>1:
+            groups.append(list(files.values()))
+    if not groups:
+        raise ValueError("The chosen vehicle has no available texture files in the ZIP.")
     if sum(len(g) for g in groups)>old.MAX_ZIP_FILES or sum(e.file_size for g in groups for _,e in g)>old.MAX_ZIP_SIZE:
         raise ValueError("The selected vehicle still exceeds the 2 GB unpacked installation limit.")
     return groups
@@ -787,6 +808,71 @@ def import_paths(a,req):
             names=activate(stage,dest,old.DownloadResult(True,"Installed",folders))
             return finish_install(a,dest,target,names,mirror)
 
+def receive_download(url,path,req,target,cancelled):
+    retryable_status={408,425,429,500,502,503,504}
+    with requests.Session() as session:
+        for attempt in range(3):
+            try:
+                current=url
+                for _ in range(8):
+                    if cancelled.is_set():
+                        raise RuntimeError("Download cancelled.")
+                    if not trusted(current) or scalar_text(current)!=current:
+                        raise ValueError("Unexpected or invalid download URL.")
+                    with session.get(current,headers={"User-Agent":"Mozilla/5.0","Accept-Encoding":"identity"},stream=True,timeout=(8,25),allow_redirects=False) as r:
+                        if r.is_redirect:
+                            location=r.headers.get("Location")
+                            if not location:
+                                raise ValueError("WT Live redirected without a download link.")
+                            current=urljoin(current,location)
+                            continue
+                        r.raise_for_status()
+                        if "text/html" in r.headers.get("content-type","").lower():
+                            raise ValueError("WT Live returned a page instead of the ZIP.")
+                        length=r.headers.get("content-length","")
+                        wire_total=int(length) if length.isascii() and 0<len(length)<=20 and length.isdigit() else 0
+                        total=wire_total if r.headers.get("content-encoding","identity").strip().lower() in ("","identity") else 0
+                        if wire_total>PACK_DOWNLOAD_LIMIT:
+                            raise ValueError("Download archive exceeds 4 GB.")
+                        if total and total+64*1024**2>shutil.disk_usage(path.parent).free:
+                            raise ValueError("Not enough free space to download this archive.")
+                        n=0
+                        last=0
+                        with path.open("wb") as file:
+                            for chunk in r.iter_content(65536):
+                                if cancelled.is_set():
+                                    raise RuntimeError("Download cancelled.")
+                                if not chunk:
+                                    continue
+                                n+=len(chunk)
+                                if n>PACK_DOWNLOAD_LIMIT:
+                                    raise ValueError("Download archive exceeds 4 GB.")
+                                file.write(chunk)
+                                if time.monotonic()-last>.12:
+                                    send({"id":req,"event":{"stage":"Downloading","received":n,"total":total,"target":target}})
+                                    last=time.monotonic()
+                        if not n or (total and n!=total):
+                            raise requests.exceptions.ChunkedEncodingError("Incomplete download")
+                        return
+                raise RuntimeError("WT Live sent too many download redirects.")
+            except requests.exceptions.SSLError as exc:
+                raise ValueError("The secure connection to WT Live could not be verified.") from exc
+            except requests.HTTPError as exc:
+                status=exc.response.status_code if exc.response is not None else None
+                if status in (401,403,404,410):
+                    raise ValueError(f"WT Live refused this file or it is no longer available (HTTP {status}). Open the post to check its download.") from exc
+                if status not in retryable_status:
+                    raise ValueError(f"WT Live could not serve the file (HTTP {status})." if status else "WT Live could not serve the file.") from exc
+                message=f"WT Live is busy or unavailable (HTTP {status}). Try downloading again in a moment."
+            except (requests.Timeout,requests.ConnectionError,requests.exceptions.ChunkedEncodingError,requests.exceptions.ContentDecodingError):
+                message="The download stopped before the whole file arrived. Check your connection and try again."
+            except requests.RequestException as exc:
+                raise ValueError("WT Live could not complete this download. Open the post to check its download.") from exc
+            if attempt==2:
+                raise ValueError(message)
+            if cancelled.wait(.2*(attempt+1)):
+                raise RuntimeError("Download cancelled.")
+
 def download(a,req):
     url=str(a.get("url",""))
     if not trusted(url):
@@ -801,35 +887,11 @@ def download(a,req):
     with CANCEL_LOCK:
         cancelled=CANCEL.setdefault(req,threading.Event())
     try:
-        with tempfile.TemporaryDirectory(prefix="wtstudio-download-") as tmp, requests.Session() as session:
+        with tempfile.TemporaryDirectory(prefix="wtstudio-download-") as tmp:
             path=Path(tmp)/"skin.zip"
-            for _ in range(8):
-                if not trusted(url): raise ValueError("Unexpected download redirect.")
-                with session.get(url,headers={"User-Agent":"Mozilla/5.0"},stream=True,timeout=(8,25),allow_redirects=False) as r:
-                    if r.is_redirect:
-                        url=urljoin(url,r.headers["Location"]);continue
-                    r.raise_for_status()
-                    if "text/html" in r.headers.get("content-type",""):
-                        raise ValueError("WT Live returned a page instead of the ZIP.")
-                    length=r.headers.get("content-length","")
-                    total=int(length) if length.isascii() and 0<len(length)<=20 and length.isdigit() else 0
-                    n=0;last=0
-                    if total>PACK_DOWNLOAD_LIMIT: raise ValueError("Download archive exceeds 4 GB.")
-                    if total and total+64*1024**2>shutil.disk_usage(path.parent).free:
-                        raise ValueError("Not enough free space to download this archive.")
-                    with path.open("wb") as file:
-                        for chunk in r.iter_content(65536):
-                            if cancelled.is_set(): raise RuntimeError("Download cancelled.")
-                            n+=len(chunk)
-                            if n>PACK_DOWNLOAD_LIMIT: raise ValueError("Download archive exceeds 4 GB.")
-                            file.write(chunk)
-                            if time.monotonic()-last>.12:
-                                send({"id":req,"event":{"stage":"Downloading","received":n,"total":total,"target":target}})
-                                last=time.monotonic()
-                    break
-            else:
-                raise RuntimeError("Too many redirects.")
-            if cancelled.is_set(): raise RuntimeError("Download cancelled.")
+            receive_download(url,path,req,target,cancelled)
+            if cancelled.is_set():
+                raise RuntimeError("Download cancelled.")
             send({"id":req,"event":{"stage":"Preparing cockpit" if staged else "Installing","received":0,"total":0,"target":target}})
             vehicle=str(a.get("vehicle","")).lower()
             with CHANGE:
@@ -837,15 +899,20 @@ def download(a,req):
                     raise ValueError("The selected game folder changed during this download. Start it again.")
                 with tempfile.TemporaryDirectory(prefix=".wtstudio-stage-",dir=dest.parent) as tmp2:
                     stage=Path(tmp2)
-                    supplied_title=str(a.get("title") or "").strip()[:250]
+                    supplied_title=scalar_text(str(a.get("title") or "")).strip()[:250]
                     archive_name=PurePosixPath(str(a.get("fileName") or "").replace(chr(92),"/")).stem
                     folder_title=supplied_title or archive_name or "Skin"
-                    res,selected=install_download_archive(path,stage,folder_title,vehicle,cancelled)
+                    try:
+                        res,selected=install_download_archive(path,stage,folder_title,vehicle,cancelled)
+                    except (zipfile.BadZipFile,UnicodeDecodeError) as exc:
+                        raise ValueError("WT Live returned a damaged ZIP or one with unreadable file names.") from exc
+                    except NotImplementedError as exc:
+                        raise ValueError("The ZIP uses a compression format the app does not support.") from exc
                     post=str(a.get("post",""))
                     if not re.fullmatch(r"https://live\.warthunder\.com/post/\d+/[A-Za-z-]+/",post): post=""
                     info={}
-                    title=str(a.get("title",""))[:200]
-                    thumbnail=str(a.get("thumbnail",""))
+                    title=supplied_title[:200]
+                    thumbnail=scalar_text(str(a.get("thumbnail","")))
                     if selected:
                         info["universal_vehicle"]=vehicle
                         folder_title=f"{folder_title} - {vehicle}"
@@ -855,8 +922,16 @@ def download(a,req):
                     if staged:
                         if cancelled.is_set(): raise RuntimeError("Download cancelled.")
                         return stage_cockpit_skin(stage,res,dest,post,{k:v for k,v in info.items() if k!="universal_vehicle"},folder_title)
+                    if cancelled.is_set():
+                        raise RuntimeError("Download cancelled.")
                     names=activate(stage,dest,res,post,info,target,folder_title)
                     return finish_install(a,dest,target,names,mirror)
+    except OSError as exc:
+        if exc.errno==errno.ENOSPC or getattr(exc,"winerror",None) in (39,112):
+            raise ValueError("There is not enough free disk space to finish this skin.") from exc
+        if isinstance(exc,PermissionError):
+            raise ValueError("Windows denied access while installing this skin. Make sure the game folder is writable and the files are not in use.") from exc
+        raise
     finally:
         with CANCEL_LOCK:
             CANCEL.pop(req,None)
@@ -930,7 +1005,7 @@ def installed_skin_info(path):
                     newest=max(newest,installed_file_times(entry))
                 if ext==".blk":
                     configs.append(child)
-    return ("folder",size,newest,sorted(configs,key=lambda p:(str(p).casefold(),str(p)))) if configs else None
+    return ("folder",size,newest,sorted(configs,key=lambda p:(str(p).casefold(),str(p))))
 
 
 def installed_vehicle(path, vehicles, configs, cockpit_aircraft=None):
@@ -1034,16 +1109,25 @@ def delete_skins(ids,target):
     with CHANGE:
         dest=skins_root(target=target)
         choices=entry_paths(dest,ids)
-        if len(choices)!=len(ids):
+        actual={p.name for p in dest.iterdir()} if dest.is_dir() else set()
+        if len(choices)!=len(ids) or any(p.name not in actual or p.name.startswith(".") for p in choices):
             raise ValueError("An installed skin was not found. Scan again before removing it.")
-        if any(not (p.is_dir() and any(p.rglob("*.blk")) or p.is_file() and p.suffix.lower()==".blk") for p in choices):
-            raise ValueError("The selection includes an item that is not an installed skin.")
         for p in choices:
-            if p.is_dir():
-                shutil.rmtree(p)
-            else:
-                p.unlink()
-        removed={p.name for p in choices}
+            info=installed_entry_stat(p)
+            if info is None or not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode) and p.suffix.casefold()==".blk"):
+                raise ValueError("The selection includes an item that is not an installed skin.")
+        removed=set()
+        failure=None
+        for p in choices:
+            try:
+                if p.is_dir():
+                    shutil.rmtree(p)
+                else:
+                    p.unlink()
+                removed.add(p.name)
+            except OSError as exc:
+                failure=ValueError(f'Could not remove "{p.name}". Close any program using its files and try again. ({exc.strerror or exc})')
+                break
         data=manifest(target)
         changed=False
         for post,entry in list(data.items()):
@@ -1069,7 +1153,9 @@ def delete_skins(ids,target):
         if changed:
             try: save(manifest_file(target),data)
             except OSError: pass
-        return len(choices)
+        if failure is not None:
+            raise failure
+        return len(removed)
 
 def vehicle_symbols():
     url="https://wiki.warthunder.com/fonts/symbols_skyquake.8298d7e5eee788d26016.ttf"

@@ -41,6 +41,7 @@ with zipfile.ZipFile(temp,'w',compression=zipfile.ZIP_DEFLATED) as z:
   if extra and (folder/extra).resolve().is_relative_to(folder.resolve()):fs.append((folder/extra,Path(extra).name))
   entry(z,'cargo-lock',n,v,m.get('license') or 'See crate license file',fs)
  z.write(root/'public/sounds/CREDITS.md','audio/CREDITS.md')
+ z.write(root/'public/sounds/LICENSE.txt','audio/LICENSE.txt')
  report=io.StringIO(); w=csv.writer(report);w.writerow(('ecosystem','component','version','declared license or status','notice files included'));w.writerows(index)
  z.writestr('COMPONENT-INVENTORY.csv',report.getvalue())
  z.writestr('README.txt',f'''WT Skin Studio {version} | third-party notice collection

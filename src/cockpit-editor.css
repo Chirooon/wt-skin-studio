@@ -55,7 +55,9 @@
 .ce-frame-select select:disabled{opacity:.5}
 .ce-photo-list{display:grid;list-style:none;padding:0;margin:0;gap:4px;min-width:0}
 .ce-photo-list[hidden]{display:none}
-.ce-photo-list li{min-width:0}
+.ce-photo-list li{display:grid;grid-template-columns:minmax(0,1fr) 31px;gap:4px;min-width:0}
+.ce-tools .ce-photo-remove{display:grid;place-items:center;min-height:31px;padding:0;font-size:1.15rem;line-height:1;color:var(--muted)}
+.ce-tools .ce-photo-remove:is(:hover,:focus-visible):enabled{color:var(--danger);border-color:currentColor}
 .ce-tools .ce-photo-item{width:100%;display:block;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-height:31px;padding:4px 8px;font-size:.81rem}
 .ce-tools .ce-photo-item[aria-pressed=true]{background:var(--soft);border-color:var(--highlight)}
 .ce-project-note{color:var(--muted);font-size:.73rem;line-height:1.45}

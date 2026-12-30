@@ -15,6 +15,20 @@ const known:Note[]=[
   {tag:'v4.0.5',date:'2026-12-04',title:'Find and pin your vehicles',lines:['Pin the vehicles you use most. Recent choices are easy to find again.','The picker only loads previews when you search.']},
 ];
 export const since4010:Note[]=[
+  {tag:'v4.5.0',date:'2026-12-30',title:'Final release',lines:[
+    'Open 3D preview in Browse or Installed to inspect a skin on a supported aircraft. Rotate the model or jump to the underside view.',
+    'Upload up to four cockpit photos, one at a time. Use the × beside any filename to remove just that photo, even before placing it.',
+    'Compare two WT Live galleries side by side. Filter installed skins by vehicle or source and sort by size.',
+    'This is my last release of WT Skin Studio. Thank you to everyone who shared a skin, reported a bug or took the time to try it.'
+  ]},
+  {tag:'v4.4.3',date:'2026-12-23',title:'Full aircraft previews',lines:[
+    'Preview exterior paint on the aircraft. Rotate, zoom, download the skin or edit the cockpit from the viewer.',
+    'Recent previews reopen faster, with smoother loading feedback. Incomplete packs can still be imported; missing exterior paint uses stock textures where available.',
+    'Remove entire selected skin folders, even if they were installed manually or lack texture files. Missing preview textures are highlighted. If the hangar is connected but empty, open localhost:8111 or check again.',
+    'New download, success and error sounds. Try them in Settings.'
+  ]},
+  {tag:'v4.3.0',date:'2026-12-23',title:'Browse and compare',lines:['Compare two galleries side by side and filter installed skins by vehicle, source or size.']},
+  {tag:"v4.2.1",date:"2026-12-21",title:"Downloads and image previews",lines:["Skin downloads no longer fail on broken characters in a post title.", "Temporary download failures are retried. Invalid or unavailable downloads show a clearer message.", "Open a preview to zoom with the mouse wheel or rotate it 90 degrees."]},
   {tag:'v4.2.0',date:'2026-12-19',title:"More photos, faster cockpits",lines:["Add several photos to one cockpit and adjust each one separately. Enlarge a cockpit screenshot in Installed to see the uploaded photo in the corner.", "In Installed, reopen a cockpit to edit your saved photos, add more, or start over. Saving updates the same skin and keeps its exterior.", "Small photos get a crisper export without increasing texture size. For older, baked-in photos, choose Start new or Add more photos. Edit existing only appears when there are saved photo layers.", "Edit cockpit from Browse installs only the finished skin. Large 3D cockpits load faster without reducing texture quality. Browse includes the Spectre 35 vehicles."]},
   {tag:'v4.1.8',date:'2026-12-16',title:'Better cockpit previews and match settings',lines:["Installed and Merge show screenshots of the actual 3D cockpit where available. In Installed, click any preview to see it larger.","When more than one file fits, the picker points out the first choice as a starting point. Aircraft names in the editor use the same symbols as the vehicle list.","Cockpit photos retain more detail and support print, postcard, 35 mm film and anodized metal frames. Scratches and wear now affect the frame too.","More aircraft have editable stock cockpits, including older bombers. Saving a cockpit photo with an existing exterior no longer fails on a false texture conflict.","Studio checks for vehicle changes every second. The optional match pause reduces background work while you play; vehicle detection stays on.","Large universal tank packs can install just the textures needed for the selected vehicle.","Release notes show a date without a time and group small changes together."]},
   {

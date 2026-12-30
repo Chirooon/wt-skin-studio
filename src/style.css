@@ -545,14 +545,43 @@ progress { display: block; width: 100%; height: 6px; accent-color: var(--highlig
 }
 .gallery-zoom:focus-visible { outline-offset: -3px; }
 #image-viewer {
-  width: max-content; max-width: calc(100vw - 48px); max-height: calc(100dvh - 48px);
+  width: min(1400px, calc(100vw - clamp(24px, 6vw, 72px)));
+  height: min(948px, calc(100dvh - clamp(24px, 8dvh, 80px)));
+  max-width: none; max-height: none;
   padding: 0; overflow: hidden; background: var(--canvas);
 }
-#image-viewer-art {
-  display: block; width: auto; height: auto; max-width: min(1400px, calc(100vw - 50px));
-  max-height: calc(100dvh - 50px); object-fit: contain;
+#image-viewer[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.image-viewer-controls {
+  display: flex; align-items: center; justify-content: flex-end; gap: clamp(4px, .7vw, 8px);
+  min-height: 48px; padding: 0 8px; border-bottom: 1px solid var(--line); background: var(--paper);
 }
-#image-viewer-close { position: absolute; top: 8px; right: 8px; background: #141618e8; }
+.image-viewer-controls button { white-space: nowrap; flex: none; }
+.image-viewer-hint {
+  margin-right: auto; padding-left: 5px;
+  color: color-mix(in srgb, var(--ink) 70%, transparent);
+  font-size: clamp(10.5px, calc(7px + .45vw), 12px); line-height: 1.15;
+}
+#image-viewer-reset { min-width: 62px; font-variant-numeric: tabular-nums; }
+#image-viewer-stage {
+  position: relative; overflow: hidden; min-width: 0; min-height: 0;
+  user-select: none; touch-action: none;
+}
+#image-viewer-stage:focus-visible { outline-offset: -3px; }
+#image-viewer-stage.is-zoomed { cursor: grab; }
+#image-viewer-stage.is-dragging { cursor: grabbing; }
+#image-viewer-art {
+  position: absolute; display: block; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  max-width: none; max-height: none; pointer-events: none;
+}
+@media (max-width: 920px), (max-height: 690px) {
+  #image-viewer { height: min(948px, 86dvh); }
+  .image-viewer-controls { min-height: 40px; padding: 0 6px; }
+  .image-viewer-hint { color: color-mix(in srgb, var(--ink) 57%, transparent); }
+  #image-viewer-reset { min-width: 52px; }
+}
+@media (max-width: 360px) {
+  .image-viewer-hint { padding-left: 2px; }
+}
 
 @media (max-width: 690px) {
   .shell { grid-template-rows: 47px minmax(0, 1fr) auto; }
@@ -649,7 +678,7 @@ progress { display: block; width: 100%; height: 6px; accent-color: var(--highlig
   position: absolute;
   bottom: 10px;
   right: 10px;
-  width: min(112px, 26%);
+  width: min(112px, 18vw, 26%);
   max-height: 36%;
   aspect-ratio: 4 / 3;
   object-fit: contain;

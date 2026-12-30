@@ -17,7 +17,94 @@ export function changeLanguage(value: AppLanguage) {
 }
 
 const translations = new Map(
-  `Edit cockpit|Редактировать кабину
+  `Clear filters|Сбросить фильтры
+Final release|Последняя версия
+Open 3D preview in Browse or Installed to inspect a skin on a supported aircraft. Rotate the model or jump to the underside view.|Откройте «3D-просмотр» в обзоре или установленных камуфляжах. Вращайте модель самолёта или выберите вид снизу.
+Upload up to four cockpit photos, one at a time. Use the × beside any filename to remove just that photo, even before placing it.|Добавьте в кабину до четырёх фотографий по одной. Нажмите × рядом с именем файла, чтобы убрать фотографию ещё до размещения.
+Compare two WT Live galleries side by side. Filter installed skins by vehicle or source and sort by size.|Сравнивайте две галереи WT Live рядом. Фильтруйте установленные камуфляжи по технике или источнику и сортируйте по размеру.
+This is my last release of WT Skin Studio. Thank you to everyone who shared a skin, reported a bug or took the time to try it.|Это моя последняя версия WT Skin Studio. Спасибо всем, кто делился камуфляжами, сообщал об ошибках или просто попробовал программу.
+Full aircraft previews|Предпросмотр самолёта целиком
+Choose 3D preview in Browse or Installed to see exterior paint on the aircraft. Drag to rotate and scroll to zoom.|Выберите «3D-просмотр» в обзоре или установленных камуфляжах. Вращайте самолёт мышью и меняйте масштаб колесом.
+Review folders and file sizes before removal. If the hangar is connected but empty, open localhost:8111 or check again.|Перед удалением проверьте папки и размеры файлов. Если в ангаре нет техники, откройте localhost:8111 или повторите проверку.
+New sounds for downloads, success and errors. Try them in Settings.|Новые звуки загрузки, успеха и ошибки можно прослушать в настройках.
+Browse and compare|Обзор и сравнение
+Compare two galleries side by side and filter installed skins by vehicle, source or size.|Сравнивайте две галереи рядом, фильтруйте камуфляжи по технике и источнику и сортируйте по размеру.
+Compare|Сравнить
+Compare skins|Сравнить камуфляжи
+Choose one more skin.|Выберите ещё один камуфляж.
+Select two skins to compare.|Выберите два камуфляжа для сравнения.
+View skin|Открыть камуфляж
+Show image|Показать изображение
+Enlarge preview|Увеличить изображение
+Image unavailable.|Изображение недоступно.
+Following your hangar when War Thunder connects.|При подключении игры будет выбрана техника из ангара.
+Downloads|Загрузок
+Likes|Отметок «Нравится»
+Search favorites|Поиск в избранном
+No matching favorites.|В избранном ничего не найдено.
+Search installed skins|Поиск установленных камуфляжей
+Search skin, folder or vehicle|Камуфляж, папка или техника
+Filter installed skins|Фильтр установленных камуфляжей
+All skins|Все камуфляжи
+Current vehicle|Текущая техника
+Cockpit skins|Камуфляжи кабины
+From WT Live|С WT Live
+Local skins|Локальные
+Sort installed skins|Сортировка установленных камуфляжей
+Recently changed|Недавно изменённые
+Largest first|Сначала большие
+Oldest first|Сначала старые
+Select shown|Выбрать видимые
+on disk|на диске
+No skins match these filters.|По этим фильтрам ничего не найдено.
+Remove skin?|Удалить камуфляж?
+Remove selected skins?|Удалить выбранные камуфляжи?
+Permanently delete these files from|Безвозвратно удалить эти файлы из версии
+The selection changed. Rescan and try again.|Список изменился. Обновите его и повторите попытку.
+Retry|Повторить
+Connected, but no vehicle detected|Игра подключена, но техника не определена
+Check localhost:8111 for the vehicle name. If it’s missing, restart War Thunder and return to the hangar.|Проверьте название техники на localhost:8111. Если его нет, перезапустите War Thunder и вернитесь в ангар.
+War Thunder reports a vehicle that Studio could not match. Refresh the catalog in Settings or choose a vehicle manually.|Игра передаёт неизвестный ID. Обновите каталог в настройках или выберите технику вручную.
+No vehicle ID was found. If localhost:8111 also shows no vehicle, restart War Thunder and return to the hangar.|ID техники не найден. Если и на localhost:8111 нет техники, перезапустите War Thunder и вернитесь в ангар.
+Check again|Проверить ещё раз
+Could not open localhost:8111|Не удалось открыть localhost:8111
+These files will be permanently deleted.|Эти файлы будут удалены без возможности восстановления.
+3D preview|3D-просмотр
+Loading aircraft|Загрузка самолёта
+Drag to orbit · Scroll to zoom · Right-drag to pan|Вращение левой кнопкой · Масштаб колёсиком · Сдвиг правой кнопкой
+Front|Спереди
+Side|Сбоку
+Top|Сверху
+Bottom|Снизу
+Reset view|Сбросить вид
+Choose a skin to preview|Выберите камуфляж для просмотра
+Preview installed skin|Показать установленный камуфляж
+Download for preview only|Загрузить для просмотра
+Downloading for preview only…|Загрузка для просмотра…
+Reading skin files…|Чтение файлов…
+Preparing aircraft…|Подготовка самолёта…
+Applying exterior paint…|Наложение камуфляжа…
+Stock colours only — skin textures unavailable|Только стандартная окраска — текстуры камуфляжа недоступны
+Some textures use stock colours|Некоторые текстуры используют стандартную окраску
+Preview lighting|Освещение студии
+No matching aircraft model in this installation.|В этой версии игры нет подходящей модели самолёта.
+This skin has no matching exterior paint for this aircraft.|Этот камуфляж не содержит подходящей внешней окраски самолёта.
+This aircraft model could not be decoded.|Не удалось прочитать модель самолёта.
+No aircraft skin found in this folder.|В папке нет камуфляжа самолёта.
+Previous skin|Предыдущий камуфляж
+Next skin|Следующий камуфляж
+More|Ещё
+More actions|Другие действия
+Select|Выбрать
+Remove skin|Удалить камуфляж
+Open skin folder|Открыть папку камуфляжа
+Last changed:|Изменено:
+Could not remove skins|Не удалось удалить камуфляжи
+Could not list installed skins|Не удалось получить список камуфляжей
+No matches on this page. Load more or change the filters.|Нет совпадений. Загрузите ещё или измените фильтры.
+Could not load WT Live. Use Refresh to try again.|Не удалось загрузить WT Live. Попробуйте ещё раз.
+Could not load more skins. Try again.|Не удалось загрузить ещё камуфляжи. Повторите попытку.
+Edit cockpit|Редактировать кабину
 Choose cockpit to edit|Выберите кабину для редактирования
 This download contains more than one aircraft or skin.|В загрузке несколько самолётов или камуфляжей.
 Opening cockpit…|Открытие кабины…
@@ -226,6 +313,11 @@ Remove all installed skins?|Удалить все установленные к�
 Cancel|Отмена
 Remove all|Удалить все
 Skin image preview|Просмотр изображения
+Scroll to zoom|Прокрутите для увеличения
+Reset zoom|Сбросить масштаб
+Rotate 90° clockwise|Повернуть на 90° по часовой стрелке
+Rotate 90°|Повернуть на 90°
+Image canvas. Scroll or press plus and minus to zoom.|Изображение. Прокрутите или нажмите плюс и минус для изменения масштаба.
 Close image|Закрыть изображение
 Choose your War Thunder installation in Settings|Укажите папку War Thunder в настройках
 Choose your War Thunder folder first.|Сначала укажите папку War Thunder.
@@ -293,6 +385,7 @@ This permanently deletes your only installed skin.|Единственный ус
     .split('\n').map(line => line.split('|') as [string, string])
 );
 const dynamic: [RegExp, string][] = [
+  [/^Loaded (.+) skins from WT Live$/, 'Загружено камуфляжей с WT Live: $1'],
   [/^(\d+) selected$/, 'Выбрано: $1'],
   [/^(\d+) shown · (.+)$/, 'Показано: $1 · $2'],
   [/^([\d.,\s]+) skins?$/, 'Камуфляжей: $1'],

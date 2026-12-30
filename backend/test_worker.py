@@ -1,5 +1,5 @@
 from pathlib import Path
-import os, tempfile, time, unittest, zipfile
+import contextlib, io, json, os, tempfile, time, unittest, zipfile
 from unittest.mock import patch
 import worker as w
 
@@ -247,6 +247,65 @@ class BackendTests(unittest.TestCase):
             self.assertTrue((dest/"Blue Falcons"/"Snowhog"/"skin.blk").is_file())
             self.assertEqual((dest/"Red Falcons"/"Snowhog"/"skin.dds").read_bytes(),b"DDS test fixture")
 
+    def test_bad_title_surrogate_installs_and_persists_utf8_manifest(self):
+        fixture=self.archive().read_bytes()
+        post="https://live.warthunder.com/post/4123/en/"
+        args={"url":"https://live.warthunder.com/skin.zip","target":"live",
+              "post":post,"title":"Blue \udc9d Falcons 日本語 🛩"}
+        output=io.StringIO()
+        with patch.object(w.requests,"Session") as make_session, contextlib.redirect_stdout(output):
+            response=make_session.return_value.__enter__.return_value.get.return_value.__enter__.return_value
+            response.is_redirect=False
+            response.headers={"content-length":str(len(fixture))}
+            response.iter_content.return_value=[fixture]
+            w.call({"id":"download","cmd":"download","args":args})
+        records=[json.loads(line) for line in output.getvalue().splitlines()]
+        self.assertEqual(records[-1],{"id":"download","result":["Blue Falcons 日本語"]})
+        path=self.game/"UserSkins"/records[-1]["result"][0]/"Snowhog"/"skin.dds"
+        self.assertEqual(path.read_bytes(),b"DDS test fixture")
+        manifest=json.loads((w.STATE/"manifest-live.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest[post]["title"],"Blue � Falcons 日本語 🛩")
+        result=w.run("installed",{},"test")
+        self.assertEqual(result["manifest"][post],records[-1]["result"])
+
+    def test_saved_legacy_metadata_can_be_rewritten_and_sent(self):
+        legacy={"title":"broken\udc9d","paired":"\ud83d\ude80","valid":"Žlutý"}
+        w.save("manifest-live.json",legacy)
+        expected={"title":"broken�","paired":"🚀","valid":"Žlutý"}
+        self.assertEqual(w.manifest("live"),expected)
+        output=io.StringIO()
+        with contextlib.redirect_stdout(output):
+            w.send({"result":legacy})
+        self.assertEqual(json.loads(output.getvalue())["result"],expected)
+
+    def test_short_download_is_retried_without_installing_partial_content(self):
+        fixture=self.archive().read_bytes()
+        args={"url":"https://live.warthunder.com/skin.zip","target":"live","title":"Retry"}
+        with patch.object(w.requests,"Session") as make_session,patch.object(w,"send"):
+            get=make_session.return_value.__enter__.return_value.get
+            response=get.return_value.__enter__.return_value
+            response.is_redirect=False
+            response.headers={"content-length":str(len(fixture))}
+            response.iter_content.side_effect=[[fixture[:33]],[fixture]]
+            self.assertEqual(w.run("download",args,"retry"),["Retry"])
+            self.assertEqual(get.call_count,2)
+            result=self.game/"UserSkins"/"Retry"/"Snowhog"/"skin.dds"
+            self.assertEqual(result.read_bytes(),b"DDS test fixture")
+
+    def test_terminal_http_error_is_explained_without_retry(self):
+        args={"url":"https://live.warthunder.com/skin.zip","target":"live","title":"Removed"}
+        with patch.object(w.requests,"Session") as make_session,patch.object(w,"send"):
+            get=make_session.return_value.__enter__.return_value.get
+            response=get.return_value.__enter__.return_value
+            response.is_redirect=False
+            orig=w.requests.Response()
+            orig.status_code=404
+            response.raise_for_status.side_effect=w.requests.HTTPError(response=orig)
+            with self.assertRaisesRegex(ValueError,"no longer available"):
+                w.run("download",args,"removed")
+            self.assertEqual(get.call_count,1)
+            self.assertEqual(list((self.game/"UserSkins").iterdir()),[])
+
     def universal_archive(self,unsafe=False):
         path=self.base/"universal.zip"
         with zipfile.ZipFile(path,"w",compression=zipfile.ZIP_DEFLATED) as z:
@@ -291,6 +350,39 @@ class BackendTests(unittest.TestCase):
             self.assertEqual(len(info["folders"]),2)
             w.run("delete_skins",{"ids":[two]},"test")
             self.assertFalse(w.manifest("live")[post]["variantFolders"][t34])
+
+    def test_large_pack_skips_missing_color_and_keeps_available_textures(self):
+        path=self.base/"partial-universal.zip"
+        blk=('replace_tex { from:t="tank_c*" to:t="missing_c.dds" }\n'
+             'replace_tex { from:t="tank_n*" to:t="textures/available.tga" }')
+        with zipfile.ZipFile(path,"w",compression=zipfile.ZIP_DEFLATED) as z:
+            z.writestr("Configs/germ_pzkpfw_vi_ausf_h1.blk",blk)
+            z.writestr("Configs/ussr_t_34_1942.blk",blk)
+            z.writestr("textures/available.tga",b"normal texture")
+            z.writestr("unrelated.dds",b"x"*4096)
+        with patch.object(w.old,"MAX_ZIP_SIZE",1024):
+            one=self.request_universal(path,"germ_pzkpfw_vi_ausf_h1")[0]
+        dest=self.game/"UserSkins"/one
+        self.assertEqual((dest/"textures"/"available.tga").read_bytes(),b"normal texture")
+        self.assertEqual((dest/"germ_pzkpfw_vi_ausf_h1.blk").read_text(),blk)
+        self.assertFalse((dest/"missing_c.dds").exists())
+        self.assertFalse((dest/"unrelated.dds").exists())
+
+    def test_large_pack_rejects_all_missing_and_ambiguous_texture_references(self):
+        path=self.base/"missing-universal.zip"
+        blk='replace_tex { from:t="tank_c*" to:t="missing_c.dds" }'
+        for ambiguous in (False,True):
+            with zipfile.ZipFile(path,"w",compression=zipfile.ZIP_DEFLATED) as z:
+                z.writestr("Configs/germ_pzkpfw_vi_ausf_h1.blk",blk)
+                z.writestr("Configs/ussr_t_34_1942.blk",blk)
+                if ambiguous:
+                    z.writestr("a/missing_c.dds",b"a")
+                    z.writestr("b/missing_c.dds",b"b")
+                z.writestr("unrelated.dds",b"x"*4096)
+            with patch.object(w.old,"MAX_ZIP_SIZE",1024):
+                with self.assertRaisesRegex(ValueError,"unambiguous" if ambiguous else "no available texture"):
+                    self.request_universal(path,"germ_pzkpfw_vi_ausf_h1")
+        self.assertEqual(list((self.game/"UserSkins").iterdir()),[])
 
     def test_large_pack_without_selected_match_is_not_installed(self):
         path=self.universal_archive()
@@ -365,6 +457,32 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(keep.read_text(),"keep")
         self.assertEqual(w.run("installed",{},"test")["items"],[])
         self.assertEqual({p.name for p in self.game.iterdir()},{"config.blk","UserSkins"})
+
+    def test_remove_all_selected_folders_regardless_of_configuration(self):
+        skins=self.game/"UserSkins"
+        for name in ("Manual skin","Incomplete","Empty","Unknown"):
+            (skins/name).mkdir()
+        (skins/"Manual skin"/"A.BLK").write_text("config")
+        (skins/"Incomplete"/"textures").mkdir()
+        (skins/"Incomplete"/"textures"/"paint.dds").write_bytes(b"paint")
+        (skins/"Unknown"/"notes.txt").write_text("data")
+        (skins/"keep").mkdir()
+        (skins/"keep"/"skin.blk").write_text("keep")
+        (skins/".internal").mkdir()
+        (skins/"keep.txt").write_text("keep")
+        post="https://live.warthunder.com/post/123/en/"
+        w.save("manifest-live.json",{post:{"folders":["Incomplete","keep"],"variantFolders":{"plane":["Incomplete","keep"]}}})
+        names={i["id"] for i in w.run("installed",{},"test")["items"]}
+        self.assertEqual(names,{"Manual skin","Incomplete","Empty","Unknown","keep"})
+        for bad in (".internal","..","../config.blk","keep.txt","Manual skin.","manual skin"):
+            with self.assertRaises(ValueError):
+                w.run("delete_skins",{"ids":["Manual skin",bad]},"test")
+            self.assertTrue((skins/"Manual skin").exists())
+        self.assertEqual(w.run("delete_skins",{"ids":["Manual skin","Incomplete","Empty","Unknown"]},"test"),4)
+        self.assertEqual({p.name for p in skins.iterdir()},{"keep",".internal","keep.txt"})
+        self.assertEqual(w.manifest("live")[post]["folders"],["keep"])
+        self.assertEqual(w.manifest("live")[post]["variantFolders"]["plane"],["keep"])
+        self.assertTrue((self.game/"config.blk").is_file())
 
     def test_installed_infers_vehicle_and_reads_old_and_new_manifest_entries(self):
         skins=self.game/"UserSkins"
@@ -450,7 +568,14 @@ class BackendTests(unittest.TestCase):
             (inside/"link").symlink_to(outside,target_is_directory=True)
         except OSError:
             self.skipTest("directory symlinks are unavailable")
-        self.assertIsNone(w.installed_skin_info(inside))
+        summary=w.installed_skin_info(inside)
+        self.assertEqual(summary[1],0)
+        self.assertEqual(summary[3],[])
+        with self.assertRaises(ValueError):
+            w.run("delete_skins",{"ids":["No Skin/link"]},"test")
+        self.assertEqual(w.run("delete_skins",{"ids":["No Skin"]},"test"),1)
+        self.assertFalse(inside.exists())
+        self.assertEqual((outside/"outside.blk").read_text(),"not a skin")
 
     def test_feed_parser_and_hangar(self):
         feed=w.old.WTLiveClient()._parse_posts({"data":{"list":[{
