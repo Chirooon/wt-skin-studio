@@ -14,6 +14,8 @@
 
 For Windows 10 or 11 (x64), download **TarmacWT-4.5.0-windows-x64-setup.exe** below. The installer is unsigned. The older WT-Skin-Studio-4.5.0-windows-x64-setup.exe filename points to the same final build for existing download links.
 
+If you already installed 4.5.0, run the installer again and choose **Repair** to get this change. The version number is the same, so the app won’t offer an automatic update.
+
 Aircraft previews require a matching local War Thunder model and supported textures. Source code and third-party notices are included. The public package uses the redistributable CC0 sound cues.
 
 Feel free to modify and republish the project, with visible credit to [Chirooon](https://github.com/Chirooon/wt-skin-studio) and a link back to the original repository.
